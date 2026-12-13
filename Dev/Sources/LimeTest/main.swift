@@ -1,6 +1,20 @@
 import Foundation
 import KeyCore
 
+func vm(_ key: String) -> String {
+    (try? String(contentsOfFile: "/proc/self/status", encoding: .utf8))?.split(separator: "\n").first { $0.hasPrefix(key) }.map(String.init) ?? ""
+}
+if ProcessInfo.processInfo.environment["MEMTEST"] != nil {
+    print("start", vm("VmRSS"))
+    let d = Dictionary(path: "../Sources/QuietKeysKeyboard/Resources/dicts/main_en.dict")!
+    print("dict", vm("VmRSS"), d.size)
+    let m = TransformerLM(path: "../Sources/QuietKeysKeyboard/Resources/models/ml4_q6_k.gguf")!
+    print("lm open", vm("VmRSS"))
+    _ = m.suggest(context: "I would like a cup of", partial: "")
+    print("after predict", vm("VmRSS"), vm("VmHWM"))
+    if let f = try? String(contentsOfFile: "/proc/self/smaps_rollup", encoding: .utf8) { print(f.split(separator: "\n").filter { $0.hasPrefix("Rss") || $0.hasPrefix("Private_Dirty") || $0.hasPrefix("Shared_Clean") || $0.hasPrefix("Private_Clean") }.joined(separator: " | ")) }
+    exit(0)
+}
 // A synthetic QWERTY at 1000x400 px to drive the engine.
 let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
 let kw: Int32 = 100, kh: Int32 = 100

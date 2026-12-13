@@ -13,6 +13,7 @@ let latinFlags: [CXXSetting] = [
     .headerSearchPath("upstream/src/third_party/absl"),
     .define("HAVE_PTHREAD"),
     .define("NDEBUG"),
+    .define("LLAMA_CONTEXT_SIZE", to: "384"),
     .unsafeFlags(["-O3", "-Wno-vla-cxx-extension", "-Wno-unused-parameter", "-Wno-deprecated-declarations", "-fexceptions"]),
 ]
 

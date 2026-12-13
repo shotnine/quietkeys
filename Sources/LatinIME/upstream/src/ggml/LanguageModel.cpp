@@ -50,12 +50,27 @@ std::string LlamaAdapter::decode(const token_sequence &tokens) const {
     return spm.DecodeIds(tokens);
 }
 
+const float *LlamaAdapter::embeddingRow(int token) {
+    auto it = embd_rows.find(token);
+    if (it != embd_rows.end()) return it->second.data();
+    const int n_embd = llama_n_embd(model);
+    std::vector<float> row(n_embd);
+    const char *src = (const char *)tok_embd->data + (size_t)token * tok_embd->nb[1];
+    if (tok_embd->type == GGML_TYPE_F32) {
+        memcpy(row.data(), src, n_embd * sizeof(float));
+    } else {
+        ggml_internal_get_type_traits(tok_embd->type).to_float(src, row.data(), n_embd);
+    }
+    return embd_rows.emplace(token, std::move(row)).first->second.data();
+}
+
 LanguageModel *LlamaAdapter::createLanguageModel(const std::string &modelPath) {
     auto adapter = new LlamaAdapter();
     adapter->metadata = loadModelMetadata(modelPath);
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = LLAMA_CONTEXT_SIZE;
+    ctx_params.n_batch = std::min<uint32_t>(ctx_params.n_batch, LLAMA_CONTEXT_SIZE); // QuietKeys
     ctx_params.n_threads = 1;
     ctx_params.n_threads_batch = 1;
 
@@ -91,21 +106,10 @@ LanguageModel *LlamaAdapter::createLanguageModel(const std::string &modelPath) {
 
     adapter->batch = llama_batch_init(LLAMA_CONTEXT_SIZE, 0, 1);
 
-    if(adapter->metadata.HasFeature(FEATURE_EMBED_MIXING)) {
-        adapter->embeddings.resize(llama_n_embd(adapter->model) * llama_n_vocab(adapter->model));
-
-        auto tensor = llama_get_model_tensor(adapter->model, "token_embd.weight");
-        ASSERT(tensor);
-
-        if (tensor->type != GGML_TYPE_F32) {
-            ggml_internal_get_type_traits(tensor->type).to_float(tensor->data,
-                                                                 adapter->embeddings.data(),
-                                                                 adapter->embeddings.size());
-        } else {
-            ASSERT((tensor->ne[0] * tensor->ne[1]) == adapter->embeddings.size());
-            memcpy(adapter->embeddings.data(), tensor->data,
-                   adapter->embeddings.size() * sizeof(float));
-        }
+    if(adapter->metadata.HasFeature(FEATURE_EMBED_MIXING) || adapter->metadata.HasFeature(FEATURE_ENCODER)) {
+        // QuietKeys: keep a pointer to the table; rows are dequantized lazily (see embeddingRow).
+        adapter->tok_embd = llama_get_model_tensor(adapter->model, "token_embd.weight");
+        ASSERT(adapter->tok_embd);
     }
 
     if(adapter->metadata.HasFeature(FEATURE_ENCODER)) {
@@ -113,9 +117,9 @@ LanguageModel *LlamaAdapter::createLanguageModel(const std::string &modelPath) {
         adapter->encoder_bias.resize(llama_n_embd(adapter->model));
 
         for(int i = 0; i < llama_n_embd(adapter->model); i++) {
-            adapter->encoder_weight[i*2]     = adapter->embeddings.data()[FEATURE_ENCODER_W_X_ID * llama_n_embd(adapter->model) + i];
-            adapter->encoder_weight[i*2 + 1] = adapter->embeddings.data()[FEATURE_ENCODER_W_Y_ID * llama_n_embd(adapter->model) + i];
-            adapter->encoder_bias[i]         = adapter->embeddings.data()[FEATURE_ENCODER_B_ID   * llama_n_embd(adapter->model) + i];
+            adapter->encoder_weight[i*2]     = adapter->embeddingRow(FEATURE_ENCODER_W_X_ID)[i];
+            adapter->encoder_weight[i*2 + 1] = adapter->embeddingRow(FEATURE_ENCODER_W_Y_ID)[i];
+            adapter->encoder_bias[i]         = adapter->embeddingRow(FEATURE_ENCODER_B_ID)[i];
         }
     }
 

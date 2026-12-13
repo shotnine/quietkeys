@@ -7,6 +7,7 @@
 
 #include <vector>
 #include <unordered_set>
+#include <unordered_map>
 #include <sentencepiece/sentencepiece_processor.h>
 #include "context.h"
 #include "llama.h"
@@ -25,7 +26,9 @@
 
 class LanguageModel;
 
+#ifndef LLAMA_CONTEXT_SIZE  // QuietKeys: overridable (iOS keyboards have a small memory limit)
 #define LLAMA_CONTEXT_SIZE 2048
+#endif
 class LlamaAdapter {
 public:
     int getVocabSize() const;
@@ -40,7 +43,13 @@ public:
     llama_model *model{};
     llama_batch batch{};
 
-    std::vector<float> embeddings;
+    std::vector<float> embeddings;  // QuietKeys: left empty; rows come from embeddingRow()
+
+    // QuietKeys: token embedding rows dequantized on demand from the (mmapped) model and cached,
+    // instead of copying the whole table as floats (tens of MB) into memory.
+    struct ggml_tensor *tok_embd = nullptr;
+    std::unordered_map<int, std::vector<float>> embd_rows;
+    const float *embeddingRow(int token);
 
     std::vector<float> encoder_weight = {};
     std::vector<float> encoder_bias = {};

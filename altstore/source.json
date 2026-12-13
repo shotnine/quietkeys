@@ -1,0 +1,36 @@
+{
+  "name": "QuietKeys",
+  "identifier": "com.shotnine.quietkeys.source",
+  "subtitle": "Private offline keyboard",
+  "description": "QuietKeys is a private, offline keyboard for iPhone, ported from FUTO Keyboard's typing engine.\n\n• Autocorrect and suggestions from FUTO's dictionaries (English, French, German, Spanish, Italian, Portuguese, Russian).\n• Swipe typing.\n• Next-word predictions and context-aware corrections from FUTO's on-device transformer model (English).\n• Voice typing with FUTO's whisper model, on the phone.\n• Barcode/QR and NFC scanning from the keyboard's toolbar: the result is typed for you.\n• Emoji, clipboard history, space-bar cursor, long-press accents.\n\nNothing is sent anywhere. Unofficial; modified from FUTO Keyboard under the FUTO Source First License. Not made by or connected with FUTO: please support them at keyboard.futo.org.",
+  "iconURL": "https://raw.githubusercontent.com/shotnine/quietkeys/main/Support/AppIcon.png",
+  "website": "https://github.com/shotnine/quietkeys",
+  "tintColor": "#2BB5A5",
+  "featuredApps": [
+    "com.shotnine.quietkeys"
+  ],
+  "apps": [
+    {
+      "name": "QuietKeys",
+      "bundleIdentifier": "com.shotnine.quietkeys",
+      "developerName": "shotnine",
+      "subtitle": "Private offline keyboard",
+      "localizedDescription": "QuietKeys is a private, offline keyboard for iPhone, ported from FUTO Keyboard's typing engine.\n\n• Autocorrect and suggestions from FUTO's dictionaries (English, French, German, Spanish, Italian, Portuguese, Russian).\n• Swipe typing.\n• Next-word predictions and context-aware corrections from FUTO's on-device transformer model (English).\n• Voice typing with FUTO's whisper model, on the phone.\n• Barcode/QR and NFC scanning from the keyboard's toolbar: the result is typed for you.\n• Emoji, clipboard history, space-bar cursor, long-press accents.\n\nNothing is sent anywhere. Unofficial; modified from FUTO Keyboard under the FUTO Source First License. Not made by or connected with FUTO: please support them at keyboard.futo.org.",
+      "iconURL": "https://raw.githubusercontent.com/shotnine/quietkeys/main/Support/AppIcon.png",
+      "tintColor": "#2BB5A5",
+      "category": "utilities",
+      "screenshots": [],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSCameraUsageDescription": "Scan barcodes and QR codes for the keyboard to type.",
+          "NSMicrophoneUsageDescription": "Dictation, transcribed on the phone."
+        }
+      },
+      "versions": []
+    }
+  ],
+  "news": []
+}

@@ -60,7 +60,7 @@ public final class InputEngine {
     func contextBefore(_ proxy: TextProxy) -> String {
         var b = proxy.before ?? ""
         if !composing.isEmpty, b.hasSuffix(composing) { b.removeLast(composing.count) }
-        return String(b.suffix(400))
+        return String(b.suffix(320))  // stays well inside the LM's 384-token context
     }
 
     /// Previous words for the n-gram engine, most recent first; "" marks a sentence start.
