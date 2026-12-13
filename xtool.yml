@@ -1,0 +1,9 @@
+version: 1
+bundleID: com.shotnine.quietkeys
+product: QuietKeys
+infoPath: Support/Info.plist
+entitlementsPath: Support/QuietKeys.entitlements
+extensions:
+- product: QuietKeysKeyboard
+  infoPath: Support/Keyboard-Info.plist
+  entitlementsPath: Support/Keyboard.entitlements

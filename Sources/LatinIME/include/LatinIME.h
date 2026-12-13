@@ -75,3 +75,18 @@ void lime_lm_rescore(void *lm, const char *context, const char *const *words, co
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct LimeWhisper LimeWhisper;
+/// Whisper (ggml) speech-to-text. Audio is 16 kHz mono float in [-1, 1].
+LimeWhisper *lime_whisper_open(const char *modelPath);
+void lime_whisper_close(LimeWhisper *w);
+void lime_whisper_cancel(LimeWhisper *w);
+/// Writes UTF-8 text to out. Returns its length, or < 0 on error/cancel.
+int lime_whisper_transcribe(LimeWhisper *w, const float *samples16k, int count, const char *language,
+                            const char *prompt, char *out, int outSize);
+#ifdef __cplusplus
+}
+#endif

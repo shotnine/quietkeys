@@ -16,7 +16,7 @@ for (r, row) in rows.enumerated() {
 }
 boxes.append(KeyBox(x: 250, y: 300, w: 500, h: 100, code: 32))
 let layout = SpatialLayout(width: 1000, height: 400, commonKeyWidth: kw, commonKeyHeight: kh, keys: boxes)
-let path = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "../Resources/dicts/main_en.dict"
+let path = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "../Sources/QuietKeysKeyboard/Resources/dicts/main_en.dict"
 guard let dict = Dictionary(path: path) else { print("FAIL open \(path)"); exit(1) }
 let s = Suggester(dictionary: dict, locale: "en_US")
 print("p(hello) =", dict.probability(of: "hello"))
@@ -58,7 +58,7 @@ user.add("Shotnine", probability: 200)
 print("learned word probability:", user.probability(of: "Shotnine"))
 ok = ok && user.probability(of: "Shotnine") > 0
 // Transformer LM
-let lmPath = "../Resources/models/ml4_q6_k.gguf"
+let lmPath = "../Sources/QuietKeysKeyboard/Resources/models/ml4_q6_k.gguf"
 if let lm = TransformerLM(path: lmPath) {
     let t0 = Date()
     let r1 = lm.suggest(context: "Thank", partial: "")
@@ -74,5 +74,58 @@ if let lm = TransformerLM(path: lmPath) {
     let rs = lm.rescore(context: "I went to the", words: ["stone", "stove", "store"], scores: [300, 250, 200])
     print("LM rescore stone/stove/store:", rs); ok = ok && rs[2] > rs[0]
 } else { print("FAIL open LM"); ok = false }
+// InputEngine with a fake text field
+final class FakeField: TextProxy {
+    var text = ""
+    var before: String? { text }
+    var after: String? { "" }
+    func insert(_ t: String) { text += t }
+    func deleteBackward() { if !text.isEmpty { text.removeLast() } }
+}
+let field = FakeField()
+let eng = InputEngine()
+eng.suggester = s
+eng.spatial = layout
+eng.scale = 1
+eng.lm = TransformerLM(path: lmPath)
+func typeWord(_ w: String) {
+    for ch in w {
+        if let c = centre[Character(ch.lowercased())] { eng.type(String(ch), x: Double(c.0), y: Double(c.1), proxy: field) }
+        else { eng.type(String(ch), x: nil, y: nil, proxy: field) }
+        _ = eng.refresh(field)
+    }
+}
+print("capital at start:", eng.wantsCapital(field))
+typeWord("I would like a cup of cofee")
+print("candidates for 'cofee':", eng.candidates)
+eng.type(" ", x: nil, y: nil, proxy: field)
+print("after space: [\(field.text)]")
+ok = ok && field.text == "I would like a cup of coffee "
+eng.backspace(proxy: field)
+print("after backspace (undo): [\(field.text)]")
+ok = ok && field.text == "I would like a cup of cofee"
+eng.type(" ", x: nil, y: nil, proxy: field)
+let pred = eng.refresh(field)
+print("prediction:", pred.words)
+eng.pick(0, proxy: field)
+print("after pick: [\(field.text)]")
+let dbg = s.suggest(input: swipe("keyboard"), layout: layout, previous: ["for", "cofee", "of"], gesture: true).prefix(6)
+print("debug decode:", dbg.map { "\($0.word)(\($0.score))" })
+print("debug rescore:", eng.lm!.rescore(context: field.text, words: dbg.map(\.word), scores: dbg.map(\.score)))
+eng.swipe(swipe("keyboard").map { (Double($0.x), Double($0.y), Int($0.time)) }, capitalize: false, proxy: field)
+print("after swipe: [\(field.text)] cands:", eng.candidates.words)
+ok = ok && field.text.hasSuffix(" keyboard ")
+eng.type(" ", x: nil, y: nil, proxy: field)
+print("double space: [\(field.text)]", eng.wantsCapital(field))
+// Whisper (optional sample: Dev/samples/*.f32 or the path in WHISPER_SAMPLE)
+let sample = ProcessInfo.processInfo.environment["WHISPER_SAMPLE"] ?? ""
+if !sample.isEmpty, let data = FileManager.default.contents(atPath: sample),
+   let w = Whisper(path: "../Sources/QuietKeys/Resources/whisper_tiny_en_acft_q8_0.bin") {
+    let floats = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    let t0 = Date()
+    let text = w.transcribe(floats) ?? "<nil>"
+    print("whisper:", text, String(format: "(%.1fs for %.1fs audio)", Date().timeIntervalSince(t0), Double(floats.count) / 16000))
+    ok = ok && text.lowercased().contains("ask not what your country")
+}
 print(ok ? "ALL OK" : "SOME CHECKS FAILED")
 exit(ok ? 0 : 1)

@@ -16,6 +16,10 @@ let latinFlags: [CXXSetting] = [
     .unsafeFlags(["-O3", "-Wno-vla-cxx-extension", "-Wno-unused-parameter", "-Wno-deprecated-declarations", "-fexceptions"]),
 ]
 
+// Room in the Mach-O header for the code-signature load command added at signing time.
+// -ObjC keeps classes that are only found by name at runtime (the keyboard's principal class).
+let headerPad: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "-headerpad_max_install_names", "-Xlinker", "-ObjC"], .when(platforms: [.iOS]))]
+
 let package = Package(
     name: "QuietKeys",
     platforms: [.iOS(.v17), .macOS(.v14)],
@@ -45,8 +49,8 @@ let package = Package(
         ),
         // Platform-neutral keyboard logic (layouts, input state, suggestion glue). Tested on Linux in Dev/.
         .target(name: "KeyCore", dependencies: ["LatinIME"]),
-        .target(name: "QuietKeys", dependencies: ["KeyCore"]),
-        .target(name: "QuietKeysKeyboard", dependencies: ["KeyCore"]),
+        .target(name: "QuietKeys", dependencies: ["KeyCore"], resources: [.copy("Resources")], linkerSettings: headerPad),
+        .target(name: "QuietKeysKeyboard", dependencies: ["KeyCore"], resources: [.copy("Resources")], linkerSettings: headerPad),
     ],
     swiftLanguageModes: [.v5],
     cxxLanguageStandard: .cxx17

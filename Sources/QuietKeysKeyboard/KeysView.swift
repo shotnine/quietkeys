@@ -1,0 +1,355 @@
+import UIKit
+import KeyCore
+
+/// Colours for light and dark keyboards.
+struct KeyTheme {
+    var background: UIColor
+    var key: UIColor
+    var specialKey: UIColor
+    var keyText: UIColor
+    var shadow: UIColor
+    var trail: UIColor
+    var accent: UIColor
+
+    static func current(dark: Bool) -> KeyTheme {
+        dark
+            ? KeyTheme(background: UIColor(white: 0.08, alpha: 1), key: UIColor(white: 0.36, alpha: 1),
+                       specialKey: UIColor(white: 0.22, alpha: 1), keyText: .white, shadow: UIColor(white: 0, alpha: 0.6),
+                       trail: UIColor.systemTeal.withAlphaComponent(0.8), accent: .systemTeal)
+            : KeyTheme(background: UIColor(red: 0.82, green: 0.84, blue: 0.86, alpha: 1), key: .white,
+                       specialKey: UIColor(red: 0.67, green: 0.70, blue: 0.74, alpha: 1), keyText: .black,
+                       shadow: UIColor(white: 0, alpha: 0.3), trail: UIColor.systemBlue.withAlphaComponent(0.7), accent: .systemBlue)
+    }
+}
+
+protocol KeysViewDelegate: AnyObject {
+    func keysView(_ v: KeysView, tapped key: Key, at point: CGPoint)
+    func keysView(_ v: KeysView, typedAlternate text: String)
+    func keysView(_ v: KeysView, swiped trail: [(x: Double, y: Double, t: Int)])
+    func keysViewBackspaceRepeat(_ v: KeysView)
+    func keysView(_ v: KeysView, moveCursor by: Int)
+    func keysViewTouchDown(_ v: KeysView, key: Key)
+}
+
+/// Draws the keys and turns touches into taps, swipes and long-presses.
+final class KeysView: UIView {
+    weak var delegate: KeysViewDelegate?
+    var theme = KeyTheme.current(dark: false) { didSet { setNeedsDisplay() } }
+    var page = KeyboardPage(rows: []) { didSet { relayout() } }
+    var shiftState: ShiftState = .off { didSet { setNeedsDisplay() } }
+    var swipeEnabled = true
+    private(set) var placed: [PlacedKey] = []
+    var onLayout: (() -> Void)?
+
+    enum ShiftState { case off, on, locked }
+
+    private let keyGap: CGFloat = 6
+    private let rowGap: CGFloat = 11
+
+    // Touch state
+    private final class Track {
+        var key: PlacedKey?
+        var start: CGPoint
+        var startTime: TimeInterval
+        var points: [(x: Double, y: Double, t: Int)] = []
+        var swiping = false
+        var cursorDragging = false
+        var cursorAnchorX: CGFloat = 0
+        var longPressTimer: Timer?
+        var repeatTimer: Timer?
+        var alternates: AlternatesPopup?
+        init(start: CGPoint, time: TimeInterval) { self.start = start; self.startTime = time }
+    }
+    private var tracks: [ObjectIdentifier: Track] = [:]
+    private let trailLayer = CAShapeLayer()
+    private var preview: UILabel?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        isOpaque = false
+        contentMode = .redraw
+        trailLayer.fillColor = nil
+        trailLayer.lineWidth = 6
+        trailLayer.lineCap = .round
+        trailLayer.lineJoin = .round
+        layer.addSublayer(trailLayer)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        relayout()
+    }
+
+    private func relayout() {
+        placed = Geometry.place(page, width: Double(bounds.width), height: Double(bounds.height))
+        trailLayer.frame = bounds
+        setNeedsDisplay()
+        onLayout?()
+    }
+
+    // MARK: Drawing
+
+    private func visualRect(_ k: PlacedKey) -> CGRect {
+        // Hit boxes tile the area; the drawn key is the unit-width box inside it.
+        var r = CGRect(x: k.x, y: k.y, width: k.w, height: k.h)
+        let rows = max(1, page.rows.count)
+        let rowIndex = Int((k.y / Double(bounds.height) * Double(rows)).rounded(.down))
+        if rowIndex < page.rows.count {
+            let row = page.rows[rowIndex]
+            let units = page.rows.map { $0.keys.reduce(0) { $0 + $1.width } + 2 * $0.inset }.max() ?? 10
+            let unit = Double(bounds.width) / units
+            let total = row.keys.reduce(0) { $0 + $1.width } * unit
+            let left = (Double(bounds.width) - total) / 2
+            var x = left
+            for key in row.keys {
+                if key == k.key, abs((x + key.width * unit / 2) - k.centerX) < k.w {
+                    r.origin.x = x
+                    r.size.width = key.width * unit
+                    break
+                }
+                x += key.width * unit
+            }
+        }
+        return r.insetBy(dx: keyGap / 2, dy: rowGap / 2)
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        for k in placed {
+            let r = visualRect(k)
+            let special = !(k.key.isLetter || isPlainText(k.key) || k.key.action == .space)
+            var fill = special ? theme.specialKey : theme.key
+            if k.key.action == .shift, shiftState != .off { fill = theme.key }
+            if k.key.action == .returnKey { fill = theme.accent }
+            let path = UIBezierPath(roundedRect: r, cornerRadius: 5)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 0, color: theme.shadow.cgColor)
+            fill.setFill()
+            path.fill()
+            ctx.restoreGState()
+            drawLabel(k, in: r)
+        }
+    }
+
+    private func isPlainText(_ k: Key) -> Bool {
+        if case .text = k.action { return true }
+        return false
+    }
+
+    private func drawLabel(_ k: PlacedKey, in r: CGRect) {
+        var text = k.key.label
+        var size: CGFloat = 16
+        var weight: UIFont.Weight = .regular
+        switch k.key.action {
+        case .text(let t):
+            text = t
+            size = k.key.isLetter ? 23 : 21
+            weight = .light
+        case .shift: text = shiftState == .locked ? "⇪" : "⇧"; size = 20
+        case .backspace: text = "⌫"; size = 19
+        case .space: size = 15
+        case .returnKey: size = 15; weight = .medium
+        case .globe, .emoji, .scan: size = 19
+        case .page: size = 15
+        }
+        let color: UIColor = k.key.action == .returnKey ? .white : theme.keyText
+        let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color]
+        let s = NSAttributedString(string: text, attributes: attrs)
+        let b = s.boundingRect(with: r.size, options: .usesLineFragmentOrigin, context: nil)
+        s.draw(at: CGPoint(x: r.midX - b.width / 2, y: r.midY - b.height / 2 - (k.key.isLetter ? 1 : 0)))
+    }
+
+    // MARK: Touches
+
+    private func key(at p: CGPoint) -> PlacedKey? {
+        Geometry.key(at: Double(p.x), Double(p.y), in: placed)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            let p = t.location(in: self)
+            let tr = Track(start: p, time: t.timestamp)
+            tr.key = key(at: p)
+            tr.points = [(Double(p.x), Double(p.y), 0)]
+            tracks[ObjectIdentifier(t)] = tr
+            guard let k = tr.key else { continue }
+            delegate?.keysViewTouchDown(self, key: k.key)
+            if k.key.isLetter || isPlainText(k.key) { showPreview(for: k) }
+            if k.key.action == .backspace {
+                tr.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self, weak tr] _ in
+                    guard let self, let tr else { return }
+                    tr.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { [weak self] _ in
+                        guard let self else { return }
+                        self.delegate?.keysViewBackspaceRepeat(self)
+                    }
+                }
+            }
+            if !k.key.alternates.isEmpty {
+                tr.longPressTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self, weak tr] _ in
+                    guard let self, let tr, !tr.swiping else { return }
+                    self.hidePreview()
+                    tr.alternates = AlternatesPopup(key: k, in: self, theme: self.theme)
+                }
+            }
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            guard let tr = tracks[ObjectIdentifier(t)] else { continue }
+            let p = t.location(in: self)
+            let ms = Int((t.timestamp - tr.startTime) * 1000)
+            tr.points.append((Double(p.x), Double(p.y), ms))
+            if let pop = tr.alternates { pop.update(with: convert(p, to: pop.superview)); continue }
+            let dx = p.x - tr.start.x, dy = p.y - tr.start.y
+            let dist = hypot(dx, dy)
+            // Space bar drag moves the cursor.
+            if tr.key?.key.action == .space {
+                if !tr.cursorDragging, abs(dx) > 18 { tr.cursorDragging = true; tr.cursorAnchorX = p.x }
+                if tr.cursorDragging {
+                    let step: CGFloat = 9
+                    let moved = Int((p.x - tr.cursorAnchorX) / step)
+                    if moved != 0 { delegate?.keysView(self, moveCursor: moved); tr.cursorAnchorX += CGFloat(moved) * step }
+                }
+                continue
+            }
+            if !tr.swiping, swipeEnabled, tracks.count == 1, let k = tr.key, k.key.isLetter,
+               dist > max(24, CGFloat(k.w) * 0.6) {
+                tr.swiping = true
+                tr.longPressTimer?.invalidate()
+                hidePreview()
+            }
+            if !tr.swiping, let k = tr.key, !k.contains(Double(p.x), Double(p.y)), (k.key.isLetter || isPlainText(k.key)) {
+                // Sliding to a neighbouring key before release: retarget (like the system keyboard).
+                if let nk = key(at: p), nk.key.isLetter || isPlainText(nk.key) { tr.key = nk; showPreview(for: nk) }
+            }
+            if tr.swiping { drawTrail(tr.points) }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            guard let tr = tracks.removeValue(forKey: ObjectIdentifier(t)) else { continue }
+            tr.longPressTimer?.invalidate()
+            tr.repeatTimer?.invalidate()
+            hidePreview()
+            if let pop = tr.alternates {
+                if let s = pop.selected { delegate?.keysView(self, typedAlternate: s) }
+                pop.removeFromSuperview()
+                continue
+            }
+            if tr.swiping {
+                trailLayer.path = nil
+                delegate?.keysView(self, swiped: tr.points)
+                continue
+            }
+            if tr.cursorDragging { continue }
+            if let k = tr.key {
+                let p = t.location(in: self)
+                // Backspace that auto-repeated already acted.
+                if k.key.action == .backspace, t.timestamp - tr.startTime > 0.45 { continue }
+                delegate?.keysView(self, tapped: k.key, at: k.contains(Double(p.x), Double(p.y)) ? p : CGPoint(x: k.centerX, y: k.centerY))
+            }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            guard let tr = tracks.removeValue(forKey: ObjectIdentifier(t)) else { continue }
+            tr.longPressTimer?.invalidate()
+            tr.repeatTimer?.invalidate()
+            tr.alternates?.removeFromSuperview()
+        }
+        trailLayer.path = nil
+        hidePreview()
+    }
+
+    private func drawTrail(_ pts: [(x: Double, y: Double, t: Int)]) {
+        let path = UIBezierPath()
+        let recent = pts.suffix(80)
+        guard let f = recent.first else { return }
+        path.move(to: CGPoint(x: f.x, y: f.y))
+        for p in recent.dropFirst() { path.addLine(to: CGPoint(x: p.x, y: p.y)) }
+        trailLayer.strokeColor = theme.trail.cgColor
+        trailLayer.path = path.cgPath
+    }
+
+    // MARK: Key preview
+
+    private func showPreview(for k: PlacedKey) {
+        let r = visualRect(k)
+        // No room above the top row inside a keyboard extension, so preview only rows below it.
+        guard r.minY > 30 else { hidePreview(); return }
+        let label = preview ?? {
+            let l = UILabel()
+            l.textAlignment = .center
+            l.layer.cornerRadius = 8
+            l.layer.masksToBounds = true
+            addSubview(l)
+            preview = l
+            return l
+        }()
+        label.backgroundColor = theme.key
+        label.textColor = theme.keyText
+        label.font = .systemFont(ofSize: 30)
+        label.text = k.key.label
+        label.frame = CGRect(x: r.midX - max(r.width, 40) / 2, y: r.minY - 54, width: max(r.width, 40), height: 52)
+        label.isHidden = false
+    }
+
+    private func hidePreview() { preview?.isHidden = true }
+}
+
+/// Long-press popup listing a key's alternatives; the finger picks one by sliding.
+final class AlternatesPopup: UIView {
+    private var labels: [UILabel] = []
+    private let items: [String]
+    private(set) var selected: String?
+    private let theme: KeyTheme
+
+    init(key: PlacedKey, in host: UIView, theme: KeyTheme) {
+        items = [key.key.label] + key.key.alternates
+        self.theme = theme
+        let w: CGFloat = 34, h: CGFloat = 46
+        let total = CGFloat(items.count) * w
+        var x = CGFloat(key.centerX) - w / 2
+        x = min(max(4, x), host.bounds.width - total - 4)
+        let y = max(2, CGFloat(key.y) - h + 4)
+        super.init(frame: CGRect(x: x, y: y, width: total, height: h))
+        backgroundColor = theme.key
+        layer.cornerRadius = 8
+        layer.shadowOpacity = 0.3
+        layer.shadowRadius = 3
+        layer.shadowOffset = .zero
+        for (i, s) in items.enumerated() {
+            let l = UILabel(frame: CGRect(x: CGFloat(i) * w, y: 0, width: w, height: h))
+            l.text = s
+            l.textAlignment = .center
+            l.font = .systemFont(ofSize: 22)
+            l.textColor = theme.keyText
+            l.layer.cornerRadius = 6
+            l.layer.masksToBounds = true
+            addSubview(l)
+            labels.append(l)
+        }
+        host.addSubview(self)
+        highlight(0)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(with p: CGPoint) {
+        let local = convert(p, from: superview)
+        let i = Int(local.x / (bounds.width / CGFloat(items.count)))
+        highlight(min(max(i, 0), items.count - 1))
+    }
+
+    private func highlight(_ i: Int) {
+        selected = items[i]
+        for (j, l) in labels.enumerated() {
+            l.backgroundColor = j == i ? theme.accent : .clear
+            l.textColor = j == i ? .white : theme.keyText
+        }
+    }
+}
