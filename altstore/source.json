@@ -31,6 +31,15 @@
       },
       "versions": [
         {
+          "version": "0.2.0",
+          "buildVersion": "2",
+          "date": "2026-12-13",
+          "localizedDescription": "Scan buttons always visible, hold-to-type characters, a space-bar trackpad with selection, and Ctrl-style shortcuts.\n\n- Barcode and NFC scan buttons now sit at the left of the suggestion bar all the time, even while you type.\n- Hold a key to type the character in its corner: digits on the top row, symbols on the others. Slide along the popup for accents. The number and symbol keys have extras too (€ £ ¥, – —, “ ”, ½, ° …).\n- Space bar like the iPhone keyboard: drag to move the cursor, or hold for a trackpad that also moves between lines. Tap with a second finger to select, move to extend, tap again to finish.\n- The selection shows in the suggestion bar with Copy, Cut and Delete. Typing replaces it.\n- Slide from the space bar up onto a key for a shortcut: Z undo, Y redo, X cut, C copy, V paste, A select all, S select word, H line start, E line end, ⌫ delete word. A bubble shows the command before you let go.\n- Undo and Redo buttons in the toolbar.\n\niOS doesn't let keyboards highlight text in the app or use its undo, so QuietKeys keeps its own selection and undo for what you typed.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.2.0/QuietKeys-0.2.0-no-nfc.ipa",
+          "size": 88544011,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.1.0",
           "buildVersion": "1",
           "date": "2026-12-13",
@@ -43,6 +52,16 @@
     }
   ],
   "news": [
+    {
+      "title": "QuietKeys 0.2.0",
+      "identifier": "release-0.2.0",
+      "caption": "Scan buttons always visible, hold-to-type characters, a space-bar trackpad with selection, and Ctrl-style shortcuts.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.2.0"
+    },
     {
       "title": "QuietKeys 0.1.0",
       "identifier": "release-0.1.0",
