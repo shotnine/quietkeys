@@ -31,6 +31,15 @@
       },
       "versions": [
         {
+          "version": "0.2.2",
+          "buildVersion": "4",
+          "date": "2026-12-13",
+          "localizedDescription": "Shortcuts that don't fight the cursor, a command map, and selecting from shift.\n\n- Space-bar shortcuts now start by sliding straight up to the top row. Sideways drags only move the cursor, so the two no longer get mixed up. Letting go before the top cancels.\n- Once you reach the top, the keyboard turns into a command map: each shortcut key shows its letter with the command under it (Z undo, Y redo, X cut, C copy, V paste, A all, S word, H home, E end, ⌫ delete word), and the rest fade. The key under your finger lights up, and a bubble names the command.\n- Drag sideways from shift to select text: keep going to select more, go back to select less. Let go and the selection waits in the bar with Copy, Cut and Delete. A plain tap on shift still works as shift.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.2.2/QuietKeys-0.2.2-no-nfc.ipa",
+          "size": 88660722,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.1",
           "buildVersion": "3",
           "date": "2026-12-13",
@@ -61,6 +70,16 @@
     }
   ],
   "news": [
+    {
+      "title": "QuietKeys 0.2.2",
+      "identifier": "release-0.2.2",
+      "caption": "Shortcuts that don't fight the cursor, a command map, and selecting from shift.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.2.2"
+    },
     {
       "title": "QuietKeys 0.2.1",
       "identifier": "release-0.2.1",
