@@ -29,8 +29,29 @@
           "NSMicrophoneUsageDescription": "Dictation, transcribed on the phone."
         }
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-13",
+          "localizedDescription": "First release: an iOS port of FUTO Keyboard's typing engine, with barcode and NFC scanning.\n\n- Autocorrect and suggestions from FUTO's dictionaries (English, French, German, Spanish, Italian, Portuguese, Russian); QWERTY, AZERTY and QWERTZ.\n- Swipe typing.\n- Next-word predictions and context-aware corrections from FUTO's transformer model (English).\n- Voice typing with FUTO's whisper model, on the phone.\n- Scan a barcode, QR code or NFC tag from the keyboard's toolbar; the keyboard types the result when you come back (optionally pressing Return).\n- Emoji, clipboard history, space-bar cursor, long-press accents, double-space period.\n\nTwo IPAs: QuietKeys-0.1.0-no-nfc.ipa (free Apple ID, used by the AltStore source) and QuietKeys-0.1.0.ipa (adds NFC, needs a paid developer account).\nEarly version, not yet tried on a phone. After installing, add the keyboard in Settings › General › Keyboard › Keyboards and turn on Allow Full Access.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.1.0/QuietKeys-0.1.0-no-nfc.ipa",
+          "size": 88391995,
+          "minOSVersion": "17.0"
+        }
+      ]
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "QuietKeys 0.1.0",
+      "identifier": "release-0.1.0",
+      "caption": "First release: an iOS port of FUTO Keyboard's typing engine, with barcode and NFC scanning.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.1.0"
+    }
+  ]
 }
