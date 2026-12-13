@@ -207,6 +207,22 @@ public enum KeyCommand: String, CaseIterable, Sendable {
         }
     }
 
+    /// Short label shown under the key while the command map is up.
+    public var shortTitle: String {
+        switch self {
+        case .undo: return "undo"
+        case .redo: return "redo"
+        case .cut: return "cut"
+        case .copy: return "copy"
+        case .paste: return "paste"
+        case .selectAll: return "all"
+        case .selectWord: return "word"
+        case .deleteWord: return "del word"
+        case .lineStart: return "home"
+        case .lineEnd: return "end"
+        }
+    }
+
     /// The command for a key: letters by name (so it works on AZERTY/QWERTZ too), backspace = delete word.
     public static func forKey(_ key: Key) -> KeyCommand? {
         switch key.action {

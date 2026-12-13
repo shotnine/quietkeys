@@ -331,6 +331,20 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         else { selection = VirtualSelection(); selection.active = true; stopExtending = false; showSelection() }
     }
 
+    func keysView(_ v: KeysView, shiftSelection began: Bool) {
+        if began {
+            selection = VirtualSelection()
+            selection.active = true
+            stopExtending = false
+            showSelection()
+        } else if selection.isEmpty {
+            endSelection()
+        } else {
+            stopExtending = true   // keep it in the bar; the next cursor move clears it
+            showSelection()
+        }
+    }
+
     /// After a second tap ends a selection, cursor moves no longer extend it.
     private var stopExtending = false
 

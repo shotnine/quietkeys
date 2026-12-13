@@ -33,6 +33,8 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ v: KeysView, trackpad active: Bool)
     func keysViewToggleSelection(_ v: KeysView)
     func keysView(_ v: KeysView, command: KeyCommand)
+    /// Dragging sideways from shift selects text; began false when the finger lifts.
+    func keysView(_ v: KeysView, shiftSelection began: Bool)
 }
 
 /// Draws the keys and turns touches into taps, swipes and long-presses.
@@ -62,7 +64,9 @@ final class KeysView: UIView {
         var cursorAnchorY: CGFloat = 0
         var trackpad = false          // space held: keys go blank, finger moves the cursor in 2D
         var commandKey: PlacedKey?    // sliding from space onto a key: Ctrl-style command
-        var commandMode = false
+        var commandMode = false       // reached the top: the command map is showing
+        var armedUp = false           // moving straight up from space (no cursor drag)
+        var shiftSelecting = false    // dragging sideways from shift selects text
         var longPressTimer: Timer?
         var repeatTimer: Timer?
         var alternates: AlternatesPopup?
@@ -74,6 +78,10 @@ final class KeysView: UIView {
     /// Blank keys while the space bar is used as a trackpad.
     private(set) var trackpadActive = false { didSet { if oldValue != trackpadActive { setNeedsDisplay() } } }
     private var commandBubble: UILabel?
+    /// While true, keys show their space-bar command under the letter; others fade.
+    private(set) var commandMap = false { didSet { if oldValue != commandMap { setNeedsDisplay() } } }
+    private var hoverCommandKey: Key? { didSet { if oldValue != hoverCommandKey { setNeedsDisplay() } } }
+    private let tick = UIImpactFeedbackGenerator(style: .medium)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -128,6 +136,7 @@ final class KeysView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        if commandMap { drawCommandMap(ctx); return }
         for k in placed {
             let r = visualRect(k)
             let special = !(k.key.isLetter || isPlainText(k.key) || k.key.action == .space)
@@ -144,6 +153,29 @@ final class KeysView: UIView {
                 drawLabel(k, in: r)
                 if let h = k.key.hint { drawHint(h, in: r) }
             }
+        }
+    }
+
+    /// The command map: shortcut keys keep their letter with the command below it; others fade out.
+    private func drawCommandMap(_ ctx: CGContext) {
+        for k in placed {
+            let r = visualRect(k)
+            let cmd = KeyCommand.forKey(k.key)
+            let hovered = cmd != nil && hoverCommandKey == k.key
+            let fill: UIColor = cmd == nil ? theme.specialKey.withAlphaComponent(0.35)
+                : hovered ? theme.accent : theme.accent.withAlphaComponent(0.28)
+            fill.setFill()
+            UIBezierPath(roundedRect: r, cornerRadius: 5).fill()
+            guard let cmd else { continue }
+            let fg: UIColor = hovered ? .white : theme.keyText
+            let title = NSAttributedString(string: k.key.action == .backspace ? "⌫" : k.key.label.uppercased(),
+                                           attributes: [.font: UIFont.systemFont(ofSize: 18, weight: .semibold), .foregroundColor: fg])
+            let sub = NSAttributedString(string: cmd.shortTitle,
+                                         attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .medium), .foregroundColor: fg.withAlphaComponent(0.85)])
+            let tb = title.size(), sb = sub.size()
+            let total = tb.height + sb.height - 2
+            title.draw(at: CGPoint(x: r.midX - tb.width / 2, y: r.midY - total / 2))
+            sub.draw(at: CGPoint(x: r.midX - min(sb.width, r.width - 2) / 2, y: r.midY - total / 2 + tb.height - 2))
         }
     }
 
@@ -256,23 +288,52 @@ final class KeysView: UIView {
                     if my != 0 { delegate?.keysView(self, moveLine: my); tr.cursorAnchorY += CGFloat(my) * stepY }
                     continue
                 }
-                if !tr.cursorDragging, !tr.commandMode, let space = tr.key, CGFloat(space.y) - p.y > 12, abs(dy) > abs(dx) * 0.5 {
-                    tr.commandMode = true
+                // Straight up arms the command map (and rules out cursor dragging for this touch).
+                if !tr.cursorDragging, !tr.armedUp, dy < -14, abs(dy) > abs(dx) * 1.2 {
+                    tr.armedUp = true
                     tr.longPressTimer?.invalidate()
+                }
+                if tr.armedUp, !tr.commandMode {
+                    // Reaching the top row opens the command map.
+                    let rowH = bounds.height / CGFloat(max(1, page.rows.count))
+                    if p.y < rowH {
+                        tr.commandMode = true
+                        commandMap = true
+                        tick.impactOccurred()
+                    }
+                    showCommandBubble(nil, at: p, armed: !tr.commandMode)
+                    continue
                 }
                 if tr.commandMode {
                     let k = key(at: p)
                     let cmd = k.flatMap { KeyCommand.forKey($0.key) }
+                    if cmd != nil, k?.key != hoverCommandKey { UISelectionFeedbackGenerator().selectionChanged() }
                     tr.commandKey = cmd == nil ? nil : k
+                    hoverCommandKey = cmd == nil ? nil : k?.key
                     showCommandBubble(cmd, at: p)
                     continue
                 }
-                if !tr.cursorDragging, abs(dx) > 18 {
+                if !tr.cursorDragging, abs(dx) > 18, abs(dx) > abs(dy) * 1.5 {
                     tr.cursorDragging = true
                     tr.longPressTimer?.invalidate()
                     tr.cursorAnchorX = p.x
                 }
                 if tr.cursorDragging {
+                    let step: CGFloat = 9
+                    let moved = Int((p.x - tr.cursorAnchorX) / step)
+                    if moved != 0 { delegate?.keysView(self, moveCursor: moved); tr.cursorAnchorX += CGFloat(moved) * step }
+                }
+                continue
+            }
+            // Shift: drag sideways to select text; further extends, back shrinks.
+            if tr.key?.key.action == .shift {
+                if !tr.shiftSelecting, abs(dx) > 14, abs(dx) > abs(dy) {
+                    tr.shiftSelecting = true
+                    tr.cursorAnchorX = p.x
+                    tick.impactOccurred()
+                    delegate?.keysView(self, shiftSelection: true)
+                }
+                if tr.shiftSelecting {
                     let step: CGFloat = 9
                     let moved = Int((p.x - tr.cursorAnchorX) / step)
                     if moved != 0 { delegate?.keysView(self, moveCursor: moved); tr.cursorAnchorX += CGFloat(moved) * step }
@@ -312,9 +373,13 @@ final class KeysView: UIView {
             if tr.trackpad { endTrackpadIfIdle(); continue }
             if tr.commandMode {
                 hideCommandBubble()
+                commandMap = false
+                hoverCommandKey = nil
                 if let k = tr.commandKey, let cmd = KeyCommand.forKey(k.key) { delegate?.keysView(self, command: cmd) }
                 continue
             }
+            if tr.armedUp { hideCommandBubble(); continue }   // let go before the top: cancelled
+            if tr.shiftSelecting { delegate?.keysView(self, shiftSelection: false); continue }
             if tr.cursorDragging { continue }
             if let k = tr.key {
                 let p = t.location(in: self)
@@ -335,6 +400,8 @@ final class KeysView: UIView {
         trailLayer.path = nil
         hidePreview()
         hideCommandBubble()
+        commandMap = false
+        hoverCommandKey = nil
         endTrackpadIfIdle()
     }
 
@@ -344,7 +411,7 @@ final class KeysView: UIView {
         delegate?.keysView(self, trackpad: false)
     }
 
-    private func showCommandBubble(_ cmd: KeyCommand?, at p: CGPoint) {
+    private func showCommandBubble(_ cmd: KeyCommand?, at p: CGPoint, armed: Bool = false) {
         let l = commandBubble ?? {
             let l = UILabel()
             l.textAlignment = .center
@@ -355,11 +422,12 @@ final class KeysView: UIView {
             commandBubble = l
             return l
         }()
-        l.text = cmd.map { "⌘ " + $0.title } ?? "Slide to Z, C, V…"
+        l.text = cmd.map { "⌘ " + $0.title } ?? (armed ? "↑ Keep going to the top" : "Slide to a command")
         l.backgroundColor = cmd == nil ? theme.specialKey : theme.accent
         l.textColor = cmd == nil ? theme.keyText : .white
         let w = l.intrinsicContentSize.width + 24
-        l.frame = CGRect(x: min(max(4, p.x - w / 2), bounds.width - w - 4), y: max(-40, p.y - 70), width: w, height: 32)
+        // Sits in the suggestion bar so it never covers the keys.
+        l.frame = CGRect(x: min(max(4, p.x - w / 2), bounds.width - w - 4), y: -40, width: w, height: 32)
         l.isHidden = false
     }
 
