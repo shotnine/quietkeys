@@ -41,8 +41,19 @@ struct HomeView: View {
                         Text("Text on the tag, else its ID").tag("auto")
                         Text("Tag ID (serial number)").tag("id")
                     }
-                    Text("The keyboard's toolbar has the same buttons. iOS doesn't let keyboards use the camera, microphone or NFC, so they open this app. After the scan, go back with the ◀ at the top-left of the screen: the keyboard types the result as soon as it reappears.")
+                    Text("The keyboard has the same buttons at the left of its top bar. iOS doesn't let keyboards use the camera, microphone or NFC, so they open this app. After the scan, go back with the ◀ at the top-left of the screen: the keyboard types the result as soon as it reappears.")
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                Section("Gestures") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("**Hold a key** to type the small character in its corner; slide along the popup for accents (é, ñ, ß…) or symbols.")
+                        Text("**Drag the space bar** left or right to move the cursor.")
+                        Text("**Hold the space bar** to turn the keyboard into a trackpad: move in any direction. **Tap with a second finger** to start selecting, move to extend, tap again to finish. The selection shows in the bar with Copy, Cut and Delete.")
+                        Text("**Slide from the space bar up onto a key** for a shortcut, like Ctrl on a computer: **Z** undo · **Y** redo · **X** cut · **C** copy · **V** paste · **A** select all · **S** select word · **H** line start · **E** line end · **⌫** delete word.")
+                        Text("Keyboards can't use the app's own selection or undo, so QuietKeys keeps its own: undo covers what you typed with QuietKeys, and selections are shown in the bar rather than highlighted in the text.")
+                            .foregroundStyle(.secondary)
+                    }.font(.subheadline)
                 }
 
                 Section("Typing") {

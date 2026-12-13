@@ -131,6 +131,36 @@ print("after swipe: [\(field.text)] cands:", eng.candidates.words)
 ok = ok && field.text.hasSuffix(" keyboard ")
 eng.type(" ", x: nil, y: nil, proxy: field)
 print("double space: [\(field.text)]", eng.wantsCapital(field))
+// Editing: history, navigation, selection, commands
+do {
+    let f = FakeField()
+    let h = EditHistory()
+    var clock = 0.0
+    h.now = { clock }
+    let rp = RecordingProxy(f, history: h)
+    for ch in "hello " { rp.insert(String(ch)); clock += 0.1 }
+    for ch in "world" { rp.insert(String(ch)); clock += 0.1 }
+    h.undo(f); print("undo1: [\(f.text)]"); ok = ok && f.text == "hello "
+    h.undo(f); print("undo2: [\(f.text)]"); ok = ok && f.text == ""
+    h.redo(f); h.redo(f); print("redo2: [\(f.text)]"); ok = ok && f.text == "hello world"
+    rp.deleteBackward(); rp.deleteBackward(); h.undo(f); print("undo delete: [\(f.text)]"); ok = ok && f.text == "hello world"
+    ok = ok && TextNav.lineOffset(before: "abc\nde", after: "f\nxy", direction: -1) == -4  // "de|" col 2 -> "ab|c"
+    ok = ok && TextNav.lineOffset(before: "abc\nde", after: "f\nxy", direction: 1) == 4    // -> "xy|"
+    ok = ok && TextNav.lineOffset(before: "one", after: "", direction: -1) == 0
+    ok = ok && TextNav.previousWordLength("hi there  ") == 7
+    ok = ok && TextNav.previousWordLength("end.") == 1
+    let w = TextNav.wordAround(before: "say hel", after: "lo world"); ok = ok && w.left == 3 && w.right == 2
+    var sel = VirtualSelection(); sel.active = true; sel.offset = 5
+    let g = FakeField(); g.text = "hello world"
+    ok = ok && sel.text(before: "hello world", after: "") == "world"
+    sel.delete(g, moveCursor: { _ in }); ok = ok && g.text == "hello "
+    ok = ok && KeyCommand.forKey(Key(.text("Z"))) == .undo && KeyCommand.forKey(Key(.text("c"))) == .copy && KeyCommand.forKey(Key(.backspace)) == .deleteWord
+    let qw = KeyboardLayout.qwerty.page(.letters, shifted: false, showGlobe: false, returnLabel: "return")
+    let q = qw.rows[0].keys[0]; print("q hint:", q.hint ?? "-", q.alternates); ok = ok && q.hint == "1" && q.alternates.first == "1"
+    let e = qw.rows[0].keys[2]; print("e alternates:", e.alternates); ok = ok && e.alternates.first == "3" && e.alternates.contains("é")
+    print("editing checks:", ok)
+}
+
 // Whisper (optional sample: Dev/samples/*.f32 or the path in WHISPER_SAMPLE)
 let sample = ProcessInfo.processInfo.environment["WHISPER_SAMPLE"] ?? ""
 if !sample.isEmpty, let data = FileManager.default.contents(atPath: sample),

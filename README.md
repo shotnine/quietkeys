@@ -6,8 +6,13 @@ A private, offline keyboard for iPhone, ported from [FUTO Keyboard](https://gith
 - **Swipe typing** (AOSP gesture decoder).
 - **Next-word prediction and context-aware correction** (English) from FUTO's on-device transformer model (llama.cpp).
 - **Voice typing** with FUTO's fine-tuned whisper model, on the phone.
-- **Barcode / QR and NFC scanning** from the keyboard: tap the scanner in the toolbar, scan, and the result is typed into the field you were in (optionally followed by Return).
-- Emoji, clipboard history, space-bar cursor dragging, long-press accents, double-space period, auto-capitalization.
+- **Barcode / QR and NFC scanning** from the keyboard: tap the barcode or NFC button, always at the left of the suggestion bar, scan, and the result is typed into the field you were in (optionally followed by Return).
+- Hold a key for the character in its corner (digits on the top row, symbols below) or slide to accents.
+- Space bar: drag to move the cursor; hold for a trackpad (2D, with a second-finger tap to select).
+- Space-bar shortcuts: slide from space onto **Z** undo, **Y** redo, **X** cut, **C** copy, **V** paste, **A** select all, **S** select word, **H**/**E** line start/end, **⌫** delete word.
+- Emoji, clipboard history, double-space period, auto-capitalization.
+
+Keyboards can't set the app's selection or use its undo, so QuietKeys keeps its own: selections show in the suggestion bar (with Copy, Cut, Delete), and undo/redo cover what was typed with QuietKeys.
 
 Nothing leaves the phone: there is no network code.
 

@@ -20,12 +20,15 @@ public struct Key: Equatable, Hashable, Sendable {
     public var label: String
     /// Width relative to a normal letter key.
     public var width: Double
-    /// Long-press alternatives (accents etc.).
+    /// Long-press alternatives (accents etc.). The first one is picked if you hold and let go.
     public var alternates: [String]
-    public init(_ action: KeyAction, label: String? = nil, width: Double = 1, alternates: [String] = []) {
+    /// Small character drawn in the key's corner: what holding the key types.
+    public var hint: String?
+    public init(_ action: KeyAction, label: String? = nil, width: Double = 1, alternates: [String] = [], hint: String? = nil) {
         self.action = action
         self.width = width
-        self.alternates = alternates
+        self.hint = hint
+        self.alternates = hint.map { h in [h] + alternates.filter { $0 != h } } ?? alternates
         if let label { self.label = label } else if case .text(let t) = action { self.label = t } else { self.label = "" }
     }
     public var isLetter: Bool {
@@ -68,6 +71,21 @@ public struct KeyboardLayout: Sendable {
         self.id = id; self.name = name; self.locale = locale; self.letterRows = letterRows; self.alternates = alternates
     }
 
+    /// Hold-to-type characters by position: digits on the top row, symbols below (like FUTO/Gboard).
+    static let hintRows: [[String]] = [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "°"],
+        ["@", "#", "$", "%", "&", "-", "+", "(", ")", "/", "\\"],
+        ["*", "\"", "'", ":", ";", "!", "?", ",", "_"],
+    ]
+
+    /// Long-press extras for the number and symbol pages.
+    public static let symbolAlternates: [String: [String]] = [
+        "0": ["°", "⁰", "∅"], "1": ["¹", "½", "⅓", "¼"], "2": ["²", "⅔"], "3": ["³", "¾"], "4": ["⁴"], "5": ["⁵"],
+        "-": ["–", "—", "·"], "/": ["\\", "÷"], "$": ["€", "£", "¥", "₩", "₹", "¢"], "&": ["§"], "\"": ["“", "”", "„", "«", "»"],
+        ".": ["…"], "?": ["¿"], "!": ["¡"], "'": ["‘", "’", "‚", "‹", "›"], "%": ["‰"], "*": ["×", "★"], "+": ["±"], "=": ["≠", "≈"],
+        "<": ["≤", "«"], ">": ["≥", "»"], "(": ["[", "{"], ")": ["]", "}"],
+    ]
+
     public static let englishAlternates: [String: [String]] = [
         "a": ["à", "á", "â", "ä", "æ", "ã", "å", "ā"], "c": ["ç", "ć", "č"], "e": ["è", "é", "ê", "ë", "ē", "ė", "ę"],
         "i": ["î", "ï", "í", "ī", "į", "ì"], "n": ["ñ", "ń"], "o": ["ô", "ö", "ò", "ó", "œ", "ø", "ō", "õ"],
@@ -100,8 +118,11 @@ public struct KeyboardLayout: Sendable {
         case .letters:
             var rows: [KeyRow] = []
             for (i, letters) in letterRows.enumerated() {
-                var keys = letters.map { l in
-                    Key(.text(shifted ? l.uppercased() : l), width: 1, alternates: (alternates[l] ?? []).map { shifted ? $0.uppercased() : $0 })
+                let hints = i < Self.hintRows.count ? Self.hintRows[i] : []
+                var keys = letters.enumerated().map { j, l in
+                    Key(.text(shifted ? l.uppercased() : l), width: 1,
+                        alternates: (alternates[l] ?? []).map { shifted ? $0.uppercased() : $0 },
+                        hint: j < hints.count ? hints[j] : nil)
                 }
                 let maxCount = letterRows.map(\.count).max() ?? 10
                 if i == letterRows.count - 1 {
@@ -119,8 +140,10 @@ public struct KeyboardLayout: Sendable {
             let r1 = page == .numbers ? Array("1234567890") : Array("[]{}#%^*+=")
             let r2 = page == .numbers ? ["-", "/", ":", ";", "(", ")", "$", "&", "@", "\""] : ["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"]
             let r3 = [".", ",", "?", "!", "'"]
-            var rows = [KeyRow(r1.map { Key(.text(String($0))) }), KeyRow(r2.map { Key(.text($0)) })]
-            var third = r3.map { Key(.text($0), width: 1.4) }
+            let alt = Self.symbolAlternates
+            var rows = [KeyRow(r1.map { Key(.text(String($0)), alternates: alt[String($0)] ?? []) }),
+                        KeyRow(r2.map { Key(.text($0), alternates: alt[$0] ?? []) })]
+            var third = r3.map { Key(.text($0), width: 1.4, alternates: alt[$0] ?? []) }
             third.insert(Key(.page(page == .numbers ? .symbols : .numbers), label: page == .numbers ? "#+=" : "123", width: 1.5), at: 0)
             third.append(Key(.backspace, label: "⌫", width: 1.5))
             rows.append(KeyRow(third))

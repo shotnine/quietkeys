@@ -28,7 +28,11 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ v: KeysView, swiped trail: [(x: Double, y: Double, t: Int)])
     func keysViewBackspaceRepeat(_ v: KeysView)
     func keysView(_ v: KeysView, moveCursor by: Int)
+    func keysView(_ v: KeysView, moveLine by: Int)
     func keysViewTouchDown(_ v: KeysView, key: Key)
+    func keysView(_ v: KeysView, trackpad active: Bool)
+    func keysViewToggleSelection(_ v: KeysView)
+    func keysView(_ v: KeysView, command: KeyCommand)
 }
 
 /// Draws the keys and turns touches into taps, swipes and long-presses.
@@ -55,6 +59,10 @@ final class KeysView: UIView {
         var swiping = false
         var cursorDragging = false
         var cursorAnchorX: CGFloat = 0
+        var cursorAnchorY: CGFloat = 0
+        var trackpad = false          // space held: keys go blank, finger moves the cursor in 2D
+        var commandKey: PlacedKey?    // sliding from space onto a key: Ctrl-style command
+        var commandMode = false
         var longPressTimer: Timer?
         var repeatTimer: Timer?
         var alternates: AlternatesPopup?
@@ -63,6 +71,9 @@ final class KeysView: UIView {
     private var tracks: [ObjectIdentifier: Track] = [:]
     private let trailLayer = CAShapeLayer()
     private var preview: UILabel?
+    /// Blank keys while the space bar is used as a trackpad.
+    private(set) var trackpadActive = false { didSet { if oldValue != trackpadActive { setNeedsDisplay() } } }
+    private var commandBubble: UILabel?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -129,8 +140,19 @@ final class KeysView: UIView {
             fill.setFill()
             path.fill()
             ctx.restoreGState()
-            drawLabel(k, in: r)
+            if !trackpadActive {
+                drawLabel(k, in: r)
+                if let h = k.key.hint { drawHint(h, in: r) }
+            }
         }
+    }
+
+    private func drawHint(_ h: String, in r: CGRect) {
+        let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .medium),
+                                                    .foregroundColor: theme.keyText.withAlphaComponent(0.45)]
+        let s = NSAttributedString(string: h, attributes: attrs)
+        let b = s.size()
+        s.draw(at: CGPoint(x: r.maxX - b.width - 3, y: r.minY + 1))
     }
 
     private func isPlainText(_ k: Key) -> Bool {
@@ -169,6 +191,13 @@ final class KeysView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
+            if tracks.values.contains(where: { $0.trackpad }) {
+                // Another finger while the space bar is a trackpad: start/finish a selection (as on iOS).
+                tracks[ObjectIdentifier(t)] = Track(start: t.location(in: self), time: t.timestamp)
+                tracks[ObjectIdentifier(t)]?.cursorDragging = true   // this touch types nothing
+                delegate?.keysViewToggleSelection(self)
+                continue
+            }
             let p = t.location(in: self)
             let tr = Track(start: p, time: t.timestamp)
             tr.key = key(at: p)
@@ -184,6 +213,17 @@ final class KeysView: UIView {
                         guard let self else { return }
                         self.delegate?.keysViewBackspaceRepeat(self)
                     }
+                }
+            }
+            if k.key.action == .space {
+                tr.longPressTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self, weak tr] _ in
+                    guard let self, let tr, !tr.commandMode else { return }
+                    tr.trackpad = true
+                    tr.cursorDragging = true
+                    tr.cursorAnchorX = tr.points.last.map { CGFloat($0.x) } ?? tr.start.x
+                    tr.cursorAnchorY = tr.points.last.map { CGFloat($0.y) } ?? tr.start.y
+                    self.trackpadActive = true
+                    self.delegate?.keysView(self, trackpad: true)
                 }
             }
             if !k.key.alternates.isEmpty {
@@ -205,9 +245,33 @@ final class KeysView: UIView {
             if let pop = tr.alternates { pop.update(with: convert(p, to: pop.superview)); continue }
             let dx = p.x - tr.start.x, dy = p.y - tr.start.y
             let dist = hypot(dx, dy)
-            // Space bar drag moves the cursor.
+            // Space bar: drag sideways moves the cursor; hold for a 2D trackpad;
+            // slide up onto a key for a command (Z undo, C copy, V paste...).
             if tr.key?.key.action == .space {
-                if !tr.cursorDragging, abs(dx) > 18 { tr.cursorDragging = true; tr.cursorAnchorX = p.x }
+                if tr.trackpad {
+                    let stepX: CGFloat = 8, stepY: CGFloat = 24
+                    let mx = Int((p.x - tr.cursorAnchorX) / stepX)
+                    if mx != 0 { delegate?.keysView(self, moveCursor: mx); tr.cursorAnchorX += CGFloat(mx) * stepX }
+                    let my = Int((p.y - tr.cursorAnchorY) / stepY)
+                    if my != 0 { delegate?.keysView(self, moveLine: my); tr.cursorAnchorY += CGFloat(my) * stepY }
+                    continue
+                }
+                if !tr.cursorDragging, !tr.commandMode, let space = tr.key, CGFloat(space.y) - p.y > 12, abs(dy) > abs(dx) * 0.5 {
+                    tr.commandMode = true
+                    tr.longPressTimer?.invalidate()
+                }
+                if tr.commandMode {
+                    let k = key(at: p)
+                    let cmd = k.flatMap { KeyCommand.forKey($0.key) }
+                    tr.commandKey = cmd == nil ? nil : k
+                    showCommandBubble(cmd, at: p)
+                    continue
+                }
+                if !tr.cursorDragging, abs(dx) > 18 {
+                    tr.cursorDragging = true
+                    tr.longPressTimer?.invalidate()
+                    tr.cursorAnchorX = p.x
+                }
                 if tr.cursorDragging {
                     let step: CGFloat = 9
                     let moved = Int((p.x - tr.cursorAnchorX) / step)
@@ -245,6 +309,12 @@ final class KeysView: UIView {
                 delegate?.keysView(self, swiped: tr.points)
                 continue
             }
+            if tr.trackpad { endTrackpadIfIdle(); continue }
+            if tr.commandMode {
+                hideCommandBubble()
+                if let k = tr.commandKey, let cmd = KeyCommand.forKey(k.key) { delegate?.keysView(self, command: cmd) }
+                continue
+            }
             if tr.cursorDragging { continue }
             if let k = tr.key {
                 let p = t.location(in: self)
@@ -264,7 +334,36 @@ final class KeysView: UIView {
         }
         trailLayer.path = nil
         hidePreview()
+        hideCommandBubble()
+        endTrackpadIfIdle()
     }
+
+    private func endTrackpadIfIdle() {
+        guard trackpadActive, !tracks.values.contains(where: { $0.trackpad }) else { return }
+        trackpadActive = false
+        delegate?.keysView(self, trackpad: false)
+    }
+
+    private func showCommandBubble(_ cmd: KeyCommand?, at p: CGPoint) {
+        let l = commandBubble ?? {
+            let l = UILabel()
+            l.textAlignment = .center
+            l.font = .systemFont(ofSize: 15, weight: .semibold)
+            l.layer.cornerRadius = 10
+            l.layer.masksToBounds = true
+            addSubview(l)
+            commandBubble = l
+            return l
+        }()
+        l.text = cmd.map { "⌘ " + $0.title } ?? "Slide to Z, C, V…"
+        l.backgroundColor = cmd == nil ? theme.specialKey : theme.accent
+        l.textColor = cmd == nil ? theme.keyText : .white
+        let w = l.intrinsicContentSize.width + 24
+        l.frame = CGRect(x: min(max(4, p.x - w / 2), bounds.width - w - 4), y: max(-40, p.y - 70), width: w, height: 32)
+        l.isHidden = false
+    }
+
+    private func hideCommandBubble() { commandBubble?.isHidden = true }
 
     private func drawTrail(_ pts: [(x: Double, y: Double, t: Int)]) {
         let path = UIBezierPath()
@@ -280,8 +379,7 @@ final class KeysView: UIView {
 
     private func showPreview(for k: PlacedKey) {
         let r = visualRect(k)
-        // No room above the top row inside a keyboard extension, so preview only rows below it.
-        guard r.minY > 30 else { hidePreview(); return }
+        // The preview may rise into the suggestion bar, but not above the keyboard's top edge (-44).
         let label = preview ?? {
             let l = UILabel()
             l.textAlignment = .center
@@ -295,7 +393,7 @@ final class KeysView: UIView {
         label.textColor = theme.keyText
         label.font = .systemFont(ofSize: 30)
         label.text = k.key.label
-        label.frame = CGRect(x: r.midX - max(r.width, 40) / 2, y: r.minY - 54, width: max(r.width, 40), height: 52)
+        label.frame = CGRect(x: r.midX - max(r.width, 40) / 2, y: max(-44, r.minY - 54), width: max(r.width, 40), height: 50)
         label.isHidden = false
     }
 
@@ -310,13 +408,13 @@ final class AlternatesPopup: UIView {
     private let theme: KeyTheme
 
     init(key: PlacedKey, in host: UIView, theme: KeyTheme) {
-        items = [key.key.label] + key.key.alternates
+        items = key.key.alternates + (key.key.alternates.contains(key.key.label) ? [] : [key.key.label])
         self.theme = theme
         let w: CGFloat = 34, h: CGFloat = 46
         let total = CGFloat(items.count) * w
         var x = CGFloat(key.centerX) - w / 2
         x = min(max(4, x), host.bounds.width - total - 4)
-        let y = max(2, CGFloat(key.y) - h + 4)
+        let y = max(-44, CGFloat(key.y) - h - 2)
         super.init(frame: CGRect(x: x, y: y, width: total, height: h))
         backgroundColor = theme.key
         layer.cornerRadius = 8

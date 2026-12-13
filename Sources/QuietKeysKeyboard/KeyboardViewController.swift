@@ -25,7 +25,14 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     private var lastShiftTap: TimeInterval = 0
     private var haptics = true
     private let feedback = UIImpactFeedbackGenerator(style: .light)
-    private lazy var adapter = ProxyAdapter(textDocumentProxy)
+    /// Every edit goes through the recording proxy so undo/redo can replay it.
+    private lazy var raw = ProxyAdapter(textDocumentProxy)
+    private let history = EditHistory()
+    private lazy var adapter = RecordingProxy(raw, history: history)
+    /// The keyboard's own selection (keyboards can't set the app's selection).
+    private var selection = VirtualSelection()
+    /// selectionDidChange calls caused by our own cursor moves are ignored until this time.
+    private var ownMoveUntil: TimeInterval = 0
 
     // MARK: Lifecycle
 
@@ -36,6 +43,7 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         keys.onLayout = { [weak self] in self?.updateSpatialLayout() }
         bar.onPick = { [weak self] i in self?.pickCandidate(i) }
         bar.onTool = { [weak self] t in self?.runTool(t) }
+        bar.onSelection = { [weak self] a in self?.selectionAction(a) }
 
         for v in [bar, keys] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -86,6 +94,11 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     }
 
     public override func selectionDidChange(_ textInput: UITextInput?) {
+        if Date().timeIntervalSince1970 > ownMoveUntil {
+            // The user tapped somewhere in the text: our selection and undo steps no longer line up.
+            if selection.active { endSelection() }
+            history.breakStep()
+        }
         engine.resync(adapter)
         engine.clearSwipeState()
         refreshCandidates()
@@ -222,6 +235,14 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
 
     func keysView(_ v: KeysView, tapped key: Key, at point: CGPoint) {
         switch key.action {
+        case .text, .space, .returnKey: replaceSelectionIfAny()
+        case .backspace where selection.active && !selection.isEmpty:
+            deleteSelection()
+            refreshCandidates()
+            return
+        default: break
+        }
+        switch key.action {
         case .text(let t):
             engine.clearSwipeState()
             let x: Double? = page == .letters ? Double(point.x) : nil
@@ -264,6 +285,7 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     }
 
     func keysView(_ v: KeysView, typedAlternate text: String) {
+        replaceSelectionIfAny()
         engine.clearSwipeState()
         engine.type(text, x: nil, y: nil, proxy: adapter)
         if shift == .on { shift = .off; rebuildPage() }
@@ -279,8 +301,165 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     }
 
     func keysView(_ v: KeysView, moveCursor by: Int) {
-        textDocumentProxy.adjustTextPosition(byCharacterOffset: by)
+        moveCursor(by)
         if haptics { feedback.impactOccurred(intensity: 0.3) }
+    }
+
+    func keysView(_ v: KeysView, moveLine by: Int) {
+        for _ in 0..<abs(by) {
+            let off = TextNav.lineOffset(before: raw.before ?? "", after: raw.after ?? "", direction: by < 0 ? -1 : 1)
+            guard off != 0 else { break }
+            moveCursor(off)
+        }
+        if haptics { feedback.impactOccurred(intensity: 0.4) }
+    }
+
+    func keysView(_ v: KeysView, trackpad active: Bool) {
+        if haptics { feedback.impactOccurred(intensity: 0.8) }
+        if !active { engine.resync(adapter); refreshCandidates() }
+    }
+
+    func keysViewToggleSelection(_ v: KeysView) {
+        if haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        if selection.active { if selection.isEmpty { endSelection() } else { showSelection(); selection.active = true; stopExtending = true } }
+        else { selection = VirtualSelection(); selection.active = true; stopExtending = false; showSelection() }
+    }
+
+    /// After a second tap ends a selection, cursor moves no longer extend it.
+    private var stopExtending = false
+
+    /// Moves the cursor, clamped to the text we can see, extending the selection if one is being made.
+    private func moveCursor(_ by: Int) {
+        let before = raw.before ?? "", after = raw.after ?? ""
+        let n = by < 0 ? -min(-by, before.count) : min(by, after.count)
+        guard n != 0 else { return }
+        if selection.active, stopExtending {
+            endSelection()
+        }
+        ownMoveUntil = Date().timeIntervalSince1970 + 0.5
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: n)
+        history.breakStep()
+        if selection.active { selection.offset += n; showSelection() }
+    }
+
+    // MARK: Selection & commands
+
+    private func selectedText() -> String {
+        if let real = textDocumentProxy.selectedText, !real.isEmpty { return real }
+        return selection.text(before: raw.before ?? "", after: raw.after ?? "")
+    }
+
+    private func showSelection() {
+        bar.selectionText = selection.text(before: raw.before ?? "", after: raw.after ?? "")
+    }
+
+    private func endSelection() {
+        selection = VirtualSelection()
+        stopExtending = false
+        bar.selectionText = nil
+    }
+
+    private func deleteSelection() {
+        if let real = textDocumentProxy.selectedText, !real.isEmpty {
+            adapter.deleteBackward()   // apps delete the whole selection on one backspace
+        } else {
+            selection.delete(adapter) { [weak self] n in self?.moveCursorRaw(n) }
+        }
+        history.breakStep()
+        endSelection()
+        engine.resync(adapter)
+    }
+
+    private func moveCursorRaw(_ n: Int) {
+        ownMoveUntil = Date().timeIntervalSince1970 + 0.5
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: n)
+    }
+
+    private func replaceSelectionIfAny() {
+        if selection.active && !selection.isEmpty { deleteSelection() } else if selection.active { endSelection() }
+    }
+
+    private func copyToPasteboard(_ text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        guard hasFullAccess else { flashMessage("Copy and paste need Allow Full Access for QuietKeys."); return false }
+        UIPasteboard.general.string = text
+        ClipboardHistory.add(text)
+        return true
+    }
+
+    private func selectionAction(_ a: CandidateBar.SelectionAction) {
+        switch a {
+        case .copy: if copyToPasteboard(selectedText()) { endSelection(); flashMessage("Copied") }
+        case .cut: if copyToPasteboard(selectedText()) { deleteSelection() }
+        case .delete: deleteSelection()
+        case .cancel: endSelection()
+        }
+        refreshCandidates()
+    }
+
+    func keysView(_ v: KeysView, command: KeyCommand) {
+        if haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        engine.clearSwipeState()
+        switch command {
+        case .undo:
+            endSelection()
+            if !history.undo(raw) { flashMessage(history.canUndo ? "Can't undo here: the text changed." : "Nothing to undo") }
+        case .redo:
+            endSelection()
+            if !history.redo(raw) { flashMessage("Nothing to redo") }
+        case .copy:
+            let t = selectedText()
+            if t.isEmpty { flashMessage("Select text first: hold space, then tap with a second finger") }
+            else if copyToPasteboard(t) { endSelection(); flashMessage("Copied") }
+        case .cut:
+            let t = selectedText()
+            if t.isEmpty { flashMessage("Select text first: hold space, then tap with a second finger") }
+            else if copyToPasteboard(t) { deleteSelection() }
+        case .paste:
+            guard hasFullAccess else { flashMessage("Paste needs Allow Full Access for QuietKeys."); break }
+            guard let t = UIPasteboard.general.string, !t.isEmpty else { flashMessage("Clipboard is empty"); break }
+            replaceSelectionIfAny()
+            history.breakStep()
+            adapter.insert(t)
+            history.breakStep()
+        case .selectAll:
+            let after = (raw.after ?? "").count
+            moveCursorRaw(after)
+            // Read again after moving: the visible context may have shifted.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self else { return }
+                self.selection = VirtualSelection()
+                self.selection.active = true
+                self.selection.offset = (self.raw.before ?? "").count
+                self.stopExtending = true
+                self.showSelection()
+            }
+        case .selectWord:
+            let w = TextNav.wordAround(before: raw.before ?? "", after: raw.after ?? "")
+            guard w.left + w.right > 0 else { flashMessage("No word at the cursor"); break }
+            moveCursorRaw(w.right)
+            selection = VirtualSelection()
+            selection.active = true
+            selection.offset = w.left + w.right
+            stopExtending = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.showSelection() }
+        case .deleteWord:
+            if selection.active && !selection.isEmpty { deleteSelection(); break }
+            history.breakStep()
+            let n = TextNav.previousWordLength(raw.before ?? "")
+            for _ in 0..<n { adapter.deleteBackward() }
+            history.breakStep()
+        case .lineStart:
+            let b = raw.before ?? ""
+            let col = b.count - (b.lastIndex(of: "\n").map { b.distance(from: b.startIndex, to: $0) + 1 } ?? 0)
+            moveCursor(-col)
+        case .lineEnd:
+            let a = raw.after ?? ""
+            moveCursor(a.firstIndex(of: "\n").map { a.distance(from: a.startIndex, to: $0) } ?? a.count)
+        }
+        engine.resync(adapter)
+        updateShiftForContext()
+        refreshCandidates()
     }
 
     func keysView(_ v: KeysView, swiped trail: [(x: Double, y: Double, t: Int)]) {
@@ -329,6 +508,8 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         case .voice: openApp("dictate")
         case .settings: openApp("settings")
         case .clipboard: showClipboard()
+        case .undo: keysView(keys, command: .undo)
+        case .redo: keysView(keys, command: .redo)
         }
     }
 
@@ -336,9 +517,11 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     private func deliverPendingInsert() {
         guard let pending = Shared.takeInsert() else { return }
         engine.resync(adapter)
-        if let b = textDocumentProxy.documentContextBeforeInput, let last = b.last, !last.isWhitespace { textDocumentProxy.insertText(" ") }
-        textDocumentProxy.insertText(pending.text)
-        if pending.pressReturn { textDocumentProxy.insertText("\n") }
+        history.breakStep()
+        if let b = textDocumentProxy.documentContextBeforeInput, let last = b.last, !last.isWhitespace { adapter.insert(" ") }
+        adapter.insert(pending.text)
+        if pending.pressReturn { adapter.insert("\n") }
+        history.breakStep()
         engine.resync(adapter)
     }
 
@@ -408,7 +591,10 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         p.onPaste = { [weak self] text in
             guard let self else { return }
             self.engine.clearSwipeState()
-            self.textDocumentProxy.insertText(text)
+            self.replaceSelectionIfAny()
+            self.history.breakStep()
+            self.adapter.insert(text)
+            self.history.breakStep()
             self.engine.resync(self.adapter)
             self.closePanel()
             self.refreshCandidates()
