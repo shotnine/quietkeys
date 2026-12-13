@@ -1,0 +1,78 @@
+import Foundation
+import KeyCore
+
+// A synthetic QWERTY at 1000x400 px to drive the engine.
+let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+let kw: Int32 = 100, kh: Int32 = 100
+var boxes: [KeyBox] = []
+var centre: [Character: (Int32, Int32)] = [:]
+for (r, row) in rows.enumerated() {
+    let off = Int32(r) * kw / 2
+    for (i, ch) in row.enumerated() {
+        let x = off + Int32(i) * kw, y = Int32(r) * kh
+        boxes.append(KeyBox(x: x, y: y, w: kw, h: kh, code: Int32(ch.unicodeScalars.first!.value)))
+        centre[ch] = (x + kw / 2, y + kh / 2)
+    }
+}
+boxes.append(KeyBox(x: 250, y: 300, w: 500, h: 100, code: 32))
+let layout = SpatialLayout(width: 1000, height: 400, commonKeyWidth: kw, commonKeyHeight: kh, keys: boxes)
+let path = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "../Resources/dicts/main_en.dict"
+guard let dict = Dictionary(path: path) else { print("FAIL open \(path)"); exit(1) }
+let s = Suggester(dictionary: dict, locale: "en_US")
+print("p(hello) =", dict.probability(of: "hello"))
+
+func typed(_ w: String, jitter: Int32 = 0) -> [InputPoint] {
+    w.map { ch in let c = centre[ch]!; return InputPoint(x: c.0 + jitter, y: c.1, code: Int32(ch.unicodeScalars.first!.value)) }
+}
+func show(_ label: String, _ r: [Suggestion]) { print(label, r.prefix(6).map { "\($0.word)(\($0.score))" }.joined(separator: " ")) }
+var ok = true
+let t1 = s.suggest(input: typed("helo"), layout: layout, previous: [""])
+show("typed helo:", t1); ok = ok && t1.prefix(4).contains { $0.word == "hello" || $0.word == "Hello" }
+let t2 = s.suggest(input: typed("thw"), layout: layout, previous: ["of"])
+show("typed thw after 'of':", t2); ok = ok && t2.prefix(3).contains { $0.word == "the" }
+let p = s.suggest(input: [], layout: layout, previous: ["thank"])
+show("predict after 'thank':", p); // The main dicts carry no n-grams; predictions come from the transformer LM.
+
+// Gesture: a polyline through h-e-l-o sampled every ~20px, 10ms apart.
+func swipe(_ w: String) -> [InputPoint] {
+    let pts = w.map { centre[$0]! }
+    var out: [InputPoint] = []; var t: Int32 = 0
+    for i in 0..<pts.count - 1 {
+        let (a, b) = (pts[i], pts[i + 1])
+        let d = max(1, Int(hypot(Double(b.0 - a.0), Double(b.1 - a.1)) / 20))
+        for k in 0..<d {
+            let f = Double(k) / Double(d)
+            out.append(InputPoint(x: a.0 + Int32(Double(b.0 - a.0) * f), y: a.1 + Int32(Double(b.1 - a.1) * f), time: t, code: -1)); t += 10
+        }
+    }
+    out.append(InputPoint(x: pts.last!.0, y: pts.last!.1, time: t, code: -1))
+    return out
+}
+let g = s.suggest(input: swipe("helo"), layout: layout, previous: [""], gesture: true)
+show("swipe h-e-l-o:", g); ok = ok && g.prefix(3).contains { $0.word.lowercased() == "hello" }
+let g2 = s.suggest(input: swipe("keyboard"), layout: layout, previous: ["the"], gesture: true)
+show("swipe keyboard:", g2); ok = ok && g2.prefix(3).contains { $0.word == "keyboard" }
+
+guard let user = Dictionary(emptyFor: "en_US") else { print("FAIL user dict"); exit(1) }
+user.add("Shotnine", probability: 200)
+print("learned word probability:", user.probability(of: "Shotnine"))
+ok = ok && user.probability(of: "Shotnine") > 0
+// Transformer LM
+let lmPath = "../Resources/models/ml4_q6_k.gguf"
+if let lm = TransformerLM(path: lmPath) {
+    let t0 = Date()
+    let r1 = lm.suggest(context: "Thank", partial: "")
+    print("LM predict after 'Thank':", r1.words.map(\.word), r1.confidence, String(format: "%.0fms", Date().timeIntervalSince(t0) * 1000))
+    ok = ok && r1.words.contains { $0.word == "you" }
+    let r2 = lm.suggest(context: "I would like a cup of", partial: "")
+    print("LM predict after 'a cup of':", r2.words.map(\.word))
+    let xs = Array("cofee").map { centre[$0]!.0 }, ys = Array("cofee").map { centre[$0]!.1 }
+    let t1 = Date()
+    let r3 = lm.suggest(context: "I would like a cup of", partial: "cofee", xs: xs, ys: ys, layout: layout)
+    print("LM correct 'cofee':", r3.words.map(\.word), r3.confidence, String(format: "%.0fms", Date().timeIntervalSince(t1) * 1000))
+    ok = ok && r3.words.contains { $0.word == "coffee" }
+    let rs = lm.rescore(context: "I went to the", words: ["stone", "stove", "store"], scores: [300, 250, 200])
+    print("LM rescore stone/stove/store:", rs); ok = ok && rs[2] > rs[0]
+} else { print("FAIL open LM"); ok = false }
+print(ok ? "ALL OK" : "SOME CHECKS FAILED")
+exit(ok ? 0 : 1)
