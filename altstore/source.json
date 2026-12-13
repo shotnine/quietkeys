@@ -31,6 +31,15 @@
       },
       "versions": [
         {
+          "version": "0.2.1",
+          "buildVersion": "3",
+          "date": "2026-12-13",
+          "localizedDescription": "Go straight back to the app you were typing in after a scan.\n\n- Barcode scanning now runs inside the keyboard when iOS allows the camera there, so you don't leave your app at all. Allow the camera in the QuietKeys app once first. If iOS refuses the camera to keyboards, it falls back to the app.\n- After an NFC scan, a barcode scan in the app, or dictation, QuietKeys switches back to the app you were typing in automatically (on by default; Settings › Go back to the app automatically).\n- If it can't tell which app that was, the result screen says to swipe right along the bottom edge, which always goes back to the previous app.\n- Settings shows how the last scan returned (\"Last return: …\"), to help find what works on your iPhone.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.2.1/QuietKeys-0.2.1-no-nfc.ipa",
+          "size": 88642402,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.0",
           "buildVersion": "2",
           "date": "2026-12-13",
@@ -52,6 +61,16 @@
     }
   ],
   "news": [
+    {
+      "title": "QuietKeys 0.2.1",
+      "identifier": "release-0.2.1",
+      "caption": "Go straight back to the app you were typing in after a scan.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.2.1"
+    },
     {
       "title": "QuietKeys 0.2.0",
       "identifier": "release-0.2.0",
