@@ -5,7 +5,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>QuietKeys</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.0</string>
+	<string>0.2.1</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -18,7 +18,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>NFCReaderUsageDescription</key>
 	<string>QuietKeys reads NFC tags so the keyboard can type their text or ID.</string>
 	<key>NSCameraUsageDescription</key>

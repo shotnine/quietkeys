@@ -29,13 +29,16 @@ public enum Shared {
         public static let pendingInsertDate = "pendingInsertDate"
         public static let pendingInsertReturn = "pendingInsertReturn"
         public static let clipboard = "clipboardHistory"
+        public static let autoReturn = "autoReturn"
+        public static let scanInKeyboard = "scanInKeyboard"
+        public static let returnDiagnostic = "returnDiagnostic"
     }
 
     public static func registerDefaults() {
         defaults.register(defaults: [
             Key.layout: "qwerty", Key.autocorrect: true, Key.autoCapitalize: true, Key.doubleSpacePeriod: true,
             Key.useLanguageModel: true, Key.swipeTyping: true, Key.haptics: true, Key.keySound: false,
-            Key.blockOffensive: true, Key.scanPressesReturn: false,
+            Key.blockOffensive: true, Key.scanPressesReturn: false, Key.autoReturn: true, Key.scanInKeyboard: true,
         ])
     }
 

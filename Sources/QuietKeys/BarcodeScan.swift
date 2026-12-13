@@ -13,7 +13,7 @@ struct BarcodeScanView: View {
     var body: some View {
         ZStack {
             if let result {
-                HandBackView(text: result, fromKeyboard: router.fromKeyboard) { self.result = nil }
+                HandBackView(text: result, fromKeyboard: router.fromKeyboard, returnFailed: router.returnFailed) { self.result = nil }
             } else if denied {
                 VStack(spacing: 12) {
                     Text("Camera access is off").font(.headline)
@@ -25,6 +25,7 @@ struct BarcodeScanView: View {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     Shared.postInsert(code, pressReturn: Shared.defaults.bool(forKey: Shared.Key.scanPressesReturn))
                     result = code
+                    router.finished()
                 } onDenied: { denied = true }
                 .ignoresSafeArea()
                 VStack {

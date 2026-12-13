@@ -11,7 +11,7 @@ struct DictationView: View {
     var body: some View {
         Group {
             if let text = model.result {
-                HandBackView(text: text, fromKeyboard: router.fromKeyboard) { model.start() }
+                HandBackView(text: text, fromKeyboard: router.fromKeyboard, returnFailed: router.returnFailed) { model.start() }
             } else {
                 VStack(spacing: 22) {
                     ZStack {
@@ -29,6 +29,7 @@ struct DictationView: View {
             }
         }
         .onAppear { model.start() }
+        .onChange(of: model.result) { _, r in if r != nil { router.finished() } }
         .onDisappear { model.cancel() }
     }
 }

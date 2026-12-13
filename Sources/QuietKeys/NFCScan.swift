@@ -13,7 +13,7 @@ struct NFCScanView: View {
     var body: some View {
         Group {
             if let r = reader.result {
-                HandBackView(text: r, fromKeyboard: router.fromKeyboard) { reader.start() }
+                HandBackView(text: r, fromKeyboard: router.fromKeyboard, returnFailed: router.returnFailed) { reader.start() }
             } else {
                 VStack(spacing: 16) {
                     Image(systemName: "wave.3.right.circle").font(.system(size: 64)).foregroundStyle(.tint)
@@ -26,6 +26,7 @@ struct NFCScanView: View {
             }
         }
         .onAppear { reader.start() }
+        .onChange(of: reader.result) { _, r in if r != nil { router.finished() } }
     }
 }
 

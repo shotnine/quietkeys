@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 import KeyCore
 
 /// Adapts UITextDocumentProxy to the engine's TextProxy.
@@ -81,6 +82,11 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         engine.resync(adapter)
         deliverPendingInsert()
         refreshCandidates()
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if panel is KeyboardScanPanel { closePanel() }   // never leave the camera running
     }
 
     public override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -277,7 +283,7 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
             showEmoji()
             return
         case .scan:
-            openApp("scan/barcode")
+            scanBarcode()
             return
         }
         updateShiftForContext()
@@ -503,7 +509,7 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
 
     private func runTool(_ t: CandidateBar.Tool) {
         switch t {
-        case .barcode: openApp("scan/barcode")
+        case .barcode: scanBarcode()
         case .nfc: openApp("scan/nfc")
         case .voice: openApp("dictate")
         case .settings: openApp("settings")
@@ -511,6 +517,39 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         case .undo: keysView(keys, command: .undo)
         case .redo: keysView(keys, command: .redo)
         }
+    }
+
+    /// Scans in the keyboard when the camera works there; otherwise hands off to the app.
+    private func scanBarcode() {
+        let d = Shared.defaults
+        guard hasFullAccess, d.bool(forKey: Shared.Key.scanInKeyboard),
+              AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
+            openApp("scan/barcode")   // the app asks for camera permission the first time
+            return
+        }
+        let p = KeyboardScanPanel(theme: keys.theme)
+        p.onCode = { [weak self] code in
+            guard let self else { return }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            self.closePanel()
+            self.replaceSelectionIfAny()
+            self.history.breakStep()
+            if let b = self.raw.before, let last = b.last, !last.isWhitespace { self.adapter.insert(" ") }
+            self.adapter.insert(code)
+            if d.bool(forKey: Shared.Key.scanPressesReturn) { self.adapter.insert("\n") }
+            self.history.breakStep()
+            self.engine.resync(self.adapter)
+            self.refreshCandidates()
+            d.set("Scanned in the keyboard", forKey: Shared.Key.returnDiagnostic)
+        }
+        p.onUnavailable = { [weak self] why in
+            guard let self else { return }
+            d.set("Keyboard camera unavailable: \(why); used the app", forKey: Shared.Key.returnDiagnostic)
+            self.closePanel()
+            self.openApp("scan/barcode")
+        }
+        p.onClose = { [weak self, weak p] in p?.stop(); self?.closePanel() }
+        presentPanel(p)
     }
 
     /// Text the app left for us (a scan or dictation): type it now.
@@ -527,7 +566,14 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
 
     /// Keyboard extensions can't call UIApplication.shared; walk the responder chain to reach it.
     private func openApp(_ path: String) {
-        guard let url = URL(string: "\(Shared.urlScheme)://\(path)") else { return }
+        // Tell the app which app to return to (if iOS lets us find out).
+        let host = HostApp.detect(from: self)
+        var comps = URLComponents(string: "\(Shared.urlScheme)://\(path)")
+        var items: [URLQueryItem] = [URLQueryItem(name: "how", value: host.how)]
+        if let b = host.bundleID { items.append(URLQueryItem(name: "host", value: b)) }
+        if let p = host.pid { items.append(URLQueryItem(name: "pid", value: String(p))) }
+        comps?.queryItems = items
+        guard let url = comps?.url else { return }
         if !hasFullAccess {
             flashMessage("Turn on Allow Full Access for QuietKeys in Settings › General › Keyboard › Keyboards to use this.")
             return
@@ -566,6 +612,7 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     private var panel: UIView?
 
     private func closePanel() {
+        (panel as? KeyboardScanPanel)?.stop()
         panel?.removeFromSuperview()
         panel = nil
     }

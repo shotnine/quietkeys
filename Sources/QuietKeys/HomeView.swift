@@ -13,6 +13,9 @@ struct HomeView: View {
     @AppStorage(Shared.Key.blockOffensive, store: Shared.defaults) private var blockOffensive = true
     @AppStorage(Shared.Key.scanPressesReturn, store: Shared.defaults) private var scanReturn = false
     @AppStorage("nfcReads", store: Shared.defaults) private var nfcReads = "auto"
+    @AppStorage(Shared.Key.autoReturn, store: Shared.defaults) private var autoReturn = true
+    @AppStorage(Shared.Key.scanInKeyboard, store: Shared.defaults) private var scanInKeyboard = true
+    @AppStorage(Shared.Key.returnDiagnostic, store: Shared.defaults) private var returnDiagnostic = ""
     @State private var test = ""
 
     var body: some View {
@@ -37,11 +40,16 @@ struct HomeView: View {
                     Button { router.fromKeyboard = false; router.sheet = .nfc } label: { Label("Scan an NFC tag", systemImage: "wave.3.right") }
                     Button { router.fromKeyboard = false; router.sheet = .dictate } label: { Label("Dictate", systemImage: "mic") }
                     Toggle("Press Return after a scan", isOn: $scanReturn)
+                    Toggle("Go back to the app automatically", isOn: $autoReturn)
+                    Toggle("Scan barcodes inside the keyboard", isOn: $scanInKeyboard)
+                    if !returnDiagnostic.isEmpty {
+                        Text("Last return: \(returnDiagnostic)").font(.footnote).foregroundStyle(.secondary)
+                    }
                     Picker("NFC tags give", selection: $nfcReads) {
                         Text("Text on the tag, else its ID").tag("auto")
                         Text("Tag ID (serial number)").tag("id")
                     }
-                    Text("The keyboard has the same buttons at the left of its top bar. iOS doesn't let keyboards use the camera, microphone or NFC, so they open this app. After the scan, go back with the ◀ at the top-left of the screen: the keyboard types the result as soon as it reappears.")
+                    Text("The keyboard has the same buttons at the left of its top bar. Barcodes are scanned inside the keyboard when iOS allows it (allow the camera here first). NFC and dictation open this app, which then switches back to the app you were typing in. If it can't, swipe right along the bottom edge: the keyboard types the result as soon as it reappears.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
@@ -95,6 +103,7 @@ struct HomeView: View {
 struct HandBackView: View {
     let text: String
     let fromKeyboard: Bool
+    var returnFailed = false
     var onAgain: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -103,8 +112,15 @@ struct HandBackView: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 54)).foregroundStyle(.green)
             Text(text).font(.title3.monospaced()).multilineTextAlignment(.center).textSelection(.enabled).padding(.horizontal)
             if fromKeyboard {
-                Text("Go back to your app with ◀ at the top-left of the screen. QuietKeys will type this in.")
+                if returnFailed || !Shared.defaults.bool(forKey: Shared.Key.autoReturn) {
+                    VStack(spacing: 6) {
+                        Image(systemName: "hand.draw").font(.title2)
+                        Text("**Swipe right along the bottom edge** of the screen (or tap ◀ at the top-left) to go back. QuietKeys will type this in.")
+                    }
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal)
+                } else {
+                    Text("Going back…").foregroundStyle(.secondary)
+                }
             }
             HStack {
                 Button("Copy") { UIPasteboard.general.string = text }.buttonStyle(.bordered)
