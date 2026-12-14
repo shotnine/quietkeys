@@ -150,10 +150,20 @@ do {
     ok = ok && TextNav.previousWordLength("hi there  ") == 7
     ok = ok && TextNav.previousWordLength("end.") == 1
     let w = TextNav.wordAround(before: "say hel", after: "lo world"); ok = ok && w.left == 3 && w.right == 2
-    var sel = VirtualSelection(); sel.active = true; sel.offset = 5
+    var sel = VirtualSelection(); sel.active = true
     let g = FakeField(); g.text = "hello world"
-    ok = ok && sel.text(before: "hello world", after: "") == "world"
+    sel = VirtualSelection(); sel.active = true; sel.moved(by: 5, crossed: "world")
+    ok = ok && sel.text == "world"
     sel.delete(g, moveCursor: { _ in }); ok = ok && g.text == "hello "
+    // Multi-line: forward over "ab\ncd", back 2, past the anchor and back.
+    var m = VirtualSelection(); m.active = true
+    m.moved(by: 2, crossed: "ab"); m.moved(by: 1, crossed: "\n"); m.moved(by: 2, crossed: "cd")
+    ok = ok && m.text == "ab\ncd" && m.offset == 5
+    m.moved(by: -2, crossed: "cd"); ok = ok && m.text == "ab\n"
+    m.moved(by: -5, crossed: "xyab\n"); ok = ok && m.text == "xy" && m.offset == -2
+    m.moved(by: 3, crossed: "xya"); ok = ok && m.text == "a" && m.offset == 1
+    m.revert(by: 1); ok = ok && m.offset == 0 && m.text == ""
+    print("multi-line selection:", ok)
     ok = ok && KeyCommand.forKey(Key(.text("Z"))) == .undo && KeyCommand.forKey(Key(.text("c"))) == .copy && KeyCommand.forKey(Key(.backspace)) == .deleteWord
     let qw = KeyboardLayout.qwerty.page(.letters, shifted: false, showGlobe: false, returnLabel: "return")
     let q = qw.rows[0].keys[0]; print("q hint:", q.hint ?? "-", q.alternates); ok = ok && q.hint == "1" && q.alternates.first == "1"

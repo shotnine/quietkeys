@@ -352,15 +352,15 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     /// Moves to the start/end of the text. Apps only show the keyboard the text around the cursor,
     /// often stopping at a line break, so: jump over what's visible, then step one character across
     /// the break and look again. Stop when a step changes nothing (the real start/end).
-    private func jumpToTextEdge(forward: Bool, passes: Int) {
+    private func jumpToTextEdge(forward: Bool, passes: Int, then done: (() -> Void)? = nil) {
         let before = raw.before ?? "", after = raw.after ?? ""
-        guard passes < 400 else { finishJump(); return }
+        guard passes < 400 else { finishJump(); done?(); return }
         let visible = forward ? after.count : before.count
         if visible > 0 {
             moveCursorRaw(forward ? visible : -visible)
             history.breakStep()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-                self?.jumpToTextEdge(forward: forward, passes: passes + 1)
+                self?.jumpToTextEdge(forward: forward, passes: passes + 1, then: done)
             }
             return
         }
@@ -369,8 +369,8 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self else { return }
             let b2 = self.raw.before ?? "", a2 = self.raw.after ?? ""
-            if b2 == before && a2 == after { self.finishJump(); return }   // didn't move: at the edge
-            self.jumpToTextEdge(forward: forward, passes: passes + 1)
+            if b2 == before && a2 == after { self.finishJump(); done?(); return }   // didn't move: at the edge
+            self.jumpToTextEdge(forward: forward, passes: passes + 1, then: done)
         }
     }
 
@@ -383,18 +383,67 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     /// After a second tap ends a selection, cursor moves no longer extend it.
     private var stopExtending = false
 
-    /// Moves the cursor, clamped to the text we can see, extending the selection if one is being made.
+    /// True while a one-character step past the visible text is being checked.
+    private var probePending = false
+
+    /// Moves the cursor, extending the selection if one is being made. Within the visible text the
+    /// crossed characters are known; at its edge (usually a line break the app doesn't show us)
+    /// it steps one character, then checks what was crossed, or whether it moved at all.
     private func moveCursor(_ by: Int) {
+        guard by != 0, !probePending else { return }
+        if selection.active, stopExtending { endSelection() }
         let before = raw.before ?? "", after = raw.after ?? ""
-        let n = by < 0 ? -min(-by, before.count) : min(by, after.count)
-        guard n != 0 else { return }
-        if selection.active, stopExtending {
-            endSelection()
-        }
+        var n = by < 0 ? -min(-by, before.count) : min(by, after.count)
+        var crossed = n > 0 ? String(after.prefix(n)) : String(before.suffix(-n))
+        let probing = n == 0
+        if probing { n = by < 0 ? -1 : 1; crossed = "\n" }
         ownMoveUntil = Date().timeIntervalSince1970 + 0.5
         textDocumentProxy.adjustTextPosition(byCharacterOffset: n)
         history.breakStep()
-        if selection.active { selection.offset += n; showSelection() }
+        if selection.active { selection.moved(by: n, crossed: crossed); showSelection() }
+        guard probing else { return }
+        probePending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.probePending = false
+            let b2 = self.raw.before ?? "", a2 = self.raw.after ?? ""
+            guard self.selection.active else { return }
+            if b2 == before && a2 == after {
+                self.selection.revert(by: n)          // didn't move: start/end of the text
+            } else if let actual = n > 0 ? b2.last : a2.first, String(actual) != crossed {
+                self.selection.revert(by: n)
+                self.selection.moved(by: n, crossed: String(actual))
+            }
+            self.showSelection()
+        }
+    }
+
+    /// Select All: go to the start, then walk to the end collecting the text on the way.
+    private func selectAllTracked() {
+        endSelection()
+        jumpToTextEdge(forward: false, passes: 0) { [weak self] in
+            guard let self else { return }
+            self.selection = VirtualSelection()
+            self.selection.active = true
+            self.stopExtending = false
+            self.extendToEnd(passes: 0)
+        }
+    }
+
+    private func extendToEnd(passes: Int) {
+        guard selection.active, passes < 400 else { stopExtending = true; showSelection(); return }
+        let offsetBefore = selection.offset
+        let visible = (raw.after ?? "").count
+        moveCursor(visible > 0 ? visible : 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+            guard let self else { return }
+            if visible == 0 && self.selection.offset == offsetBefore {
+                self.stopExtending = true          // reached the end
+                self.showSelection()
+                return
+            }
+            self.extendToEnd(passes: passes + 1)
+        }
     }
 
     // MARK: Selection & commands
@@ -478,24 +527,15 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
             adapter.insert(t)
             history.breakStep()
         case .selectAll:
-            let after = (raw.after ?? "").count
-            moveCursorRaw(after)
-            // Read again after moving: the visible context may have shifted.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                guard let self else { return }
-                self.selection = VirtualSelection()
-                self.selection.active = true
-                self.selection.offset = (self.raw.before ?? "").count
-                self.stopExtending = true
-                self.showSelection()
-            }
+            selectAllTracked()
         case .selectWord:
-            let w = TextNav.wordAround(before: raw.before ?? "", after: raw.after ?? "")
+            let b = raw.before ?? "", a = raw.after ?? ""
+            let w = TextNav.wordAround(before: b, after: a)
             guard w.left + w.right > 0 else { flashMessage("No word at the cursor"); break }
             moveCursorRaw(w.right)
             selection = VirtualSelection()
             selection.active = true
-            selection.offset = w.left + w.right
+            selection.moved(by: w.left + w.right, crossed: String(b.suffix(w.left)) + String(a.prefix(w.right)))
             stopExtending = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.showSelection() }
         case .deleteWord:

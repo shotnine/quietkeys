@@ -158,31 +158,66 @@ public enum TextNav {
 }
 
 /// A selection the keyboard keeps itself (keyboards can't set the host app's selection).
+/// Apps only show the keyboard the text near the cursor (often just the current line), so the
+/// selected text is collected from what the cursor actually passes over, not read back afterwards.
 /// `offset` is the signed distance from the anchor to the cursor: > 0 means the cursor is after it.
 public struct VirtualSelection: Equatable, Sendable {
-    public var offset: Int = 0
+    public private(set) var offset: Int = 0
     public var active = false
+    /// The selected characters in document order (anchor→cursor, or cursor→anchor when offset < 0).
+    public private(set) var chars: [Character] = []
     public init() {}
 
     public var isEmpty: Bool { offset == 0 }
+    public var text: String { String(chars) }
 
-    /// The selected text, read from the context around the cursor.
-    public func text(before: String, after: String) -> String {
-        if offset > 0 { return String(before.suffix(offset)) }
-        if offset < 0 { return String(after.prefix(-offset)) }
-        return ""
+    /// Records a cursor move of `n` characters (negative = left) that crossed `crossed`
+    /// (in document order, exactly |n| characters).
+    public mutating func moved(by n: Int, crossed: String) {
+        let c = Array(crossed)
+        guard n != 0, c.count == abs(n) else { return }
+        if n > 0 {
+            if offset >= 0 { chars += c }
+            else {
+                // Shrinking a backward selection from its start; may flip past the anchor.
+                let k = min(n, chars.count)
+                chars.removeFirst(k)
+                if n > k { chars = Array(c.suffix(n - k)) }
+            }
+        } else {
+            if offset <= 0 { chars = c + chars }
+            else {
+                let k = min(-n, chars.count)
+                chars.removeLast(k)
+                if -n > k { chars = Array(c.prefix(-n - k)) }
+            }
+        }
+        offset += n
     }
 
-    /// Removes the selected text. Returns the number of characters removed.
+    /// Undoes the last `n` recorded characters of a move that turned out not to happen.
+    public mutating func revert(by n: Int) {
+        guard n != 0 else { return }
+        if n > 0, offset > 0 { chars.removeLast(min(n, chars.count)) }
+        else if n < 0, offset < 0 { chars.removeFirst(min(-n, chars.count)) }
+        offset -= n
+    }
+
+    /// Kept for callers that only know the visible context (used when nothing was recorded).
+    public func text(before: String, after: String) -> String {
+        if !chars.isEmpty || offset == 0 { return text }
+        if offset > 0 { return String(before.suffix(offset)) }
+        return String(after.prefix(-offset))
+    }
+
+    /// Removes the selected text: deleteBackward works across lines even when the context is partial.
     @discardableResult
     public mutating func delete(_ proxy: TextProxy, moveCursor: (Int) -> Void) -> Int {
         let n = abs(offset)
         if offset < 0 { moveCursor(n) }        // go to the far end, then delete backwards
-        let available = (proxy.before ?? "").count
-        let k = min(n, available)
-        for _ in 0..<k { proxy.deleteBackward() }
+        for _ in 0..<n { proxy.deleteBackward() }
         self = VirtualSelection()
-        return k
+        return n
     }
 }
 
