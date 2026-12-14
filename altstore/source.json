@@ -31,6 +31,15 @@
       },
       "versions": [
         {
+          "version": "0.2.3",
+          "buildVersion": "5",
+          "date": "2026-12-13",
+          "localizedDescription": "Select from backspace, keep growing a selection, and jump to the start or end of the text.\n\n- Drag sideways from backspace to select, just like from shift.\n- Drag again from shift or backspace to keep growing the same selection instead of starting a new one.\n- Command map: Q jumps to the start of the text, P to the end.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.2.3/QuietKeys-0.2.3-no-nfc.ipa",
+          "size": 88661554,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.2",
           "buildVersion": "4",
           "date": "2026-12-13",
@@ -70,6 +79,16 @@
     }
   ],
   "news": [
+    {
+      "title": "QuietKeys 0.2.3",
+      "identifier": "release-0.2.3",
+      "caption": "Select from backspace, keep growing a selection, and jump to the start or end of the text.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.2.3"
+    },
     {
       "title": "QuietKeys 0.2.2",
       "identifier": "release-0.2.2",
