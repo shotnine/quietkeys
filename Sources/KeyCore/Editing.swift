@@ -190,7 +190,7 @@ public struct VirtualSelection: Equatable, Sendable {
 
 /// What sliding from the space bar onto a key does, like Ctrl/Cmd shortcuts on a computer.
 public enum KeyCommand: String, CaseIterable, Sendable {
-    case undo, redo, cut, copy, paste, selectAll, selectWord, deleteWord, lineStart, lineEnd
+    case undo, redo, cut, copy, paste, selectAll, selectWord, deleteWord, lineStart, lineEnd, textStart, textEnd
 
     public var title: String {
         switch self {
@@ -204,6 +204,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
         case .deleteWord: return "Delete Word"
         case .lineStart: return "Line Start"
         case .lineEnd: return "Line End"
+        case .textStart: return "Start of Text"
+        case .textEnd: return "End of Text"
         }
     }
 
@@ -220,6 +222,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
         case .deleteWord: return "del word"
         case .lineStart: return "home"
         case .lineEnd: return "end"
+        case .textStart: return "top"
+        case .textEnd: return "bottom"
         }
     }
 
@@ -238,6 +242,8 @@ public enum KeyCommand: String, CaseIterable, Sendable {
             case "s", "w": return .selectWord
             case "h": return .lineStart
             case "e": return .lineEnd
+            case "q": return .textStart
+            case "p": return .textEnd
             default: return nil
             }
         default: return nil

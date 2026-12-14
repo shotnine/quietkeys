@@ -5,9 +5,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>QuietKeys</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.2</string>
+	<string>0.2.3</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>5</string>
 	<key>NSCameraUsageDescription</key>
 	<string>QuietKeys can scan barcodes and QR codes right in the keyboard.</string>
 	<key>NSExtension</key>

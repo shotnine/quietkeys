@@ -333,15 +333,31 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
 
     func keysView(_ v: KeysView, shiftSelection began: Bool) {
         if began {
-            selection = VirtualSelection()
-            selection.active = true
-            stopExtending = false
+            if selection.active && !selection.isEmpty {
+                stopExtending = false          // swipe again: keep growing the same selection
+            } else {
+                selection = VirtualSelection()
+                selection.active = true
+                stopExtending = false
+            }
             showSelection()
         } else if selection.isEmpty {
             endSelection()
         } else {
             stopExtending = true   // keep it in the bar; the next cursor move clears it
             showSelection()
+        }
+    }
+
+    /// Moves to the start/end of the text. Apps only show the keyboard part of the text around the
+    /// cursor, so keep jumping until there's nothing left in that direction.
+    private func jumpToTextEdge(forward: Bool, passes: Int) {
+        let n = forward ? (raw.after ?? "").count : (raw.before ?? "").count
+        guard n > 0, passes < 30 else { engine.resync(adapter); refreshCandidates(); return }
+        moveCursorRaw(forward ? n : -n)
+        history.breakStep()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
+            self?.jumpToTextEdge(forward: forward, passes: passes + 1)
         }
     }
 
@@ -473,6 +489,9 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
             let b = raw.before ?? ""
             let col = b.count - (b.lastIndex(of: "\n").map { b.distance(from: b.startIndex, to: $0) + 1 } ?? 0)
             moveCursor(-col)
+        case .textStart, .textEnd:
+            endSelection()
+            jumpToTextEdge(forward: command == .textEnd, passes: 0)
         case .lineEnd:
             let a = raw.after ?? ""
             moveCursor(a.firstIndex(of: "\n").map { a.distance(from: a.startIndex, to: $0) } ?? a.count)

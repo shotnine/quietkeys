@@ -325,10 +325,12 @@ final class KeysView: UIView {
                 }
                 continue
             }
-            // Shift: drag sideways to select text; further extends, back shrinks.
-            if tr.key?.key.action == .shift {
+            // Shift or backspace: drag sideways to select text; further extends, back shrinks.
+            // A new drag continues an existing selection.
+            if let a = tr.key?.key.action, a == .shift || a == .backspace {
                 if !tr.shiftSelecting, abs(dx) > 14, abs(dx) > abs(dy) {
                     tr.shiftSelecting = true
+                    tr.repeatTimer?.invalidate()
                     tr.cursorAnchorX = p.x
                     tick.impactOccurred()
                     delegate?.keysView(self, shiftSelection: true)
