@@ -31,6 +31,15 @@
       },
       "versions": [
         {
+          "version": "0.2.6",
+          "buildVersion": "8",
+          "date": "2026-12-13",
+          "localizedDescription": "Fix: selections that span several lines no longer miss text.\n\n- Apps often show a keyboard only the current line. The selection is now built from the text the cursor actually passes over, stepping across line breaks, so Copy, Cut and Delete get everything in between.\n- Select All (A in the command map) walks from the start to the end of the text the same way.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.2.6/QuietKeys-0.2.6-no-nfc.ipa",
+          "size": 88677330,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.5",
           "buildVersion": "7",
           "date": "2026-12-13",
@@ -97,6 +106,16 @@
     }
   ],
   "news": [
+    {
+      "title": "QuietKeys 0.2.6",
+      "identifier": "release-0.2.6",
+      "caption": "Fix: selections that span several lines no longer miss text.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.2.6"
+    },
     {
       "title": "QuietKeys 0.2.5",
       "identifier": "release-0.2.5",
