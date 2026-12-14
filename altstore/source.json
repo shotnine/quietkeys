@@ -31,6 +31,15 @@
       },
       "versions": [
         {
+          "version": "0.2.4",
+          "buildVersion": "6",
+          "date": "2026-12-13",
+          "localizedDescription": "Fix: End of Text (P in the command map) now goes to the end of the whole text, not just the end of the line.\n\n- Apps often show a keyboard only the text up to the next line break. The jump now steps across line breaks and keeps going until it reaches the real end. Start of Text (Q) does the same.",
+          "downloadURL": "https://github.com/shotnine/quietkeys/releases/download/v0.2.4/QuietKeys-0.2.4-no-nfc.ipa",
+          "size": 88662130,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.3",
           "buildVersion": "5",
           "date": "2026-12-13",
@@ -79,6 +88,16 @@
     }
   ],
   "news": [
+    {
+      "title": "QuietKeys 0.2.4",
+      "identifier": "release-0.2.4",
+      "caption": "Fix: End of Text (P in the command map) now goes to the end of the whole text, not just the end of the line.",
+      "date": "2026-12-13",
+      "tintColor": "#2BB5A5",
+      "appID": "com.shotnine.quietkeys",
+      "notify": true,
+      "url": "https://github.com/shotnine/quietkeys/releases/tag/v0.2.4"
+    },
     {
       "title": "QuietKeys 0.2.3",
       "identifier": "release-0.2.3",
