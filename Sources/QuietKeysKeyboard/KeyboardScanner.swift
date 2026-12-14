@@ -58,7 +58,9 @@ final class KeyboardScanPanel: PanelBase, AVCaptureMetadataOutputObjectsDelegate
         })
         observers.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] n in
             let r = (n.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber)?.intValue ?? -1
-            self?.fail("interrupted (\(r))")
+            let names = [1: "audio device in use", 2: "camera not available in background", 3: "camera in use by another client",
+                         4: "camera not available with multiple foreground apps", 5: "system pressure"]
+            self?.fail("interrupted: \(names[r] ?? "reason \(r)")")
         })
         queue.async { [weak self] in
             self?.session.startRunning()

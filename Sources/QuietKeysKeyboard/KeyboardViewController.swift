@@ -574,9 +574,17 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
     /// Scans in the keyboard when the camera works there; otherwise hands off to the app.
     private func scanBarcode() {
         let d = Shared.defaults
-        guard hasFullAccess, d.bool(forKey: Shared.Key.scanInKeyboard),
-              AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
-            openApp("scan/barcode")   // the app asks for camera permission the first time
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        let statusName = [AVAuthorizationStatus.authorized: "authorized", .denied: "denied", .restricted: "restricted",
+                          .notDetermined: "not determined"][status] ?? "unknown"
+        func note(_ s: String) { d.set("\(s) (camera permission seen by keyboard: \(statusName))", forKey: Shared.Key.keyboardCameraDiagnostic) }
+        guard hasFullAccess, d.bool(forKey: Shared.Key.scanInKeyboard) else { openApp("scan/barcode"); return }
+        if d.bool(forKey: Shared.Key.keyboardCameraBlocked) { openApp("scan/barcode"); return }
+        // Try unless permission is explicitly refused; the keyboard may see "not determined" even after
+        // the app was allowed, and can't show the permission prompt itself.
+        guard status != .denied, status != .restricted else {
+            note("Not tried: camera permission refused")
+            openApp("scan/barcode")
             return
         }
         let p = KeyboardScanPanel(theme: keys.theme)
@@ -592,11 +600,13 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
             self.history.breakStep()
             self.engine.resync(self.adapter)
             self.refreshCandidates()
-            d.set("Scanned in the keyboard", forKey: Shared.Key.returnDiagnostic)
+            note("Works: scanned inside the keyboard")
         }
         p.onUnavailable = { [weak self] why in
             guard let self else { return }
-            d.set("Keyboard camera unavailable: \(why); used the app", forKey: Shared.Key.returnDiagnostic)
+            note("Unavailable: \(why)")
+            // Don't make every scan wait 1.5 s for a camera iOS won't give us.
+            if !why.contains("in use") && !why.contains("pressure") { d.set(true, forKey: Shared.Key.keyboardCameraBlocked) }
             self.closePanel()
             self.openApp("scan/barcode")
         }

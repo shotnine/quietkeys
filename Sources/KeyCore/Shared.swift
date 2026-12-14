@@ -32,6 +32,11 @@ public enum Shared {
         public static let autoReturn = "autoReturn"
         public static let scanInKeyboard = "scanInKeyboard"
         public static let returnDiagnostic = "returnDiagnostic"
+        /// What happened the last time the keyboard tried its own camera.
+        public static let keyboardCameraDiagnostic = "keyboardCameraDiagnostic"
+        /// Set after the keyboard camera failed for a reason that won't change (iOS blocks it):
+        /// the scan button then opens the app at once. Cleared by "Try again" in Settings.
+        public static let keyboardCameraBlocked = "keyboardCameraBlocked"
     }
 
     public static func registerDefaults() {

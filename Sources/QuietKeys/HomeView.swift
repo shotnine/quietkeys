@@ -16,6 +16,8 @@ struct HomeView: View {
     @AppStorage(Shared.Key.autoReturn, store: Shared.defaults) private var autoReturn = true
     @AppStorage(Shared.Key.scanInKeyboard, store: Shared.defaults) private var scanInKeyboard = true
     @AppStorage(Shared.Key.returnDiagnostic, store: Shared.defaults) private var returnDiagnostic = ""
+    @AppStorage(Shared.Key.keyboardCameraDiagnostic, store: Shared.defaults) private var cameraDiagnostic = ""
+    @AppStorage(Shared.Key.keyboardCameraBlocked, store: Shared.defaults) private var cameraBlocked = false
     @State private var test = ""
 
     var body: some View {
@@ -44,6 +46,12 @@ struct HomeView: View {
                     Toggle("Scan barcodes inside the keyboard", isOn: $scanInKeyboard)
                     if !returnDiagnostic.isEmpty {
                         Text("Last return: \(returnDiagnostic)").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !cameraDiagnostic.isEmpty {
+                        Text("Keyboard camera: \(cameraDiagnostic)").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if cameraBlocked {
+                        Button("Try the keyboard camera again") { cameraBlocked = false; cameraDiagnostic = "" }
                     }
                     Picker("NFC tags give", selection: $nfcReads) {
                         Text("Text on the tag, else its ID").tag("auto")
