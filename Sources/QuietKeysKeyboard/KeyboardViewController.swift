@@ -349,16 +349,35 @@ public final class KeyboardViewController: UIInputViewController, KeysViewDelega
         }
     }
 
-    /// Moves to the start/end of the text. Apps only show the keyboard part of the text around the
-    /// cursor, so keep jumping until there's nothing left in that direction.
+    /// Moves to the start/end of the text. Apps only show the keyboard the text around the cursor,
+    /// often stopping at a line break, so: jump over what's visible, then step one character across
+    /// the break and look again. Stop when a step changes nothing (the real start/end).
     private func jumpToTextEdge(forward: Bool, passes: Int) {
-        let n = forward ? (raw.after ?? "").count : (raw.before ?? "").count
-        guard n > 0, passes < 30 else { engine.resync(adapter); refreshCandidates(); return }
-        moveCursorRaw(forward ? n : -n)
-        history.breakStep()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
-            self?.jumpToTextEdge(forward: forward, passes: passes + 1)
+        let before = raw.before ?? "", after = raw.after ?? ""
+        guard passes < 400 else { finishJump(); return }
+        let visible = forward ? after.count : before.count
+        if visible > 0 {
+            moveCursorRaw(forward ? visible : -visible)
+            history.breakStep()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                self?.jumpToTextEdge(forward: forward, passes: passes + 1)
+            }
+            return
         }
+        // Nothing visible in that direction: probe one step past a possible line break.
+        moveCursorRaw(forward ? 1 : -1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            let b2 = self.raw.before ?? "", a2 = self.raw.after ?? ""
+            if b2 == before && a2 == after { self.finishJump(); return }   // didn't move: at the edge
+            self.jumpToTextEdge(forward: forward, passes: passes + 1)
+        }
+    }
+
+    private func finishJump() {
+        engine.resync(adapter)
+        updateShiftForContext()
+        refreshCandidates()
     }
 
     /// After a second tap ends a selection, cursor moves no longer extend it.
